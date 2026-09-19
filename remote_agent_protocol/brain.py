@@ -82,6 +82,20 @@ def _control_summary(agent_id: str, result: AgentSnapshot | ControlError) -> str
     )
 
 
+def _unmanaged_backend_summary(agent_id: str, command: list[str]) -> str:
+    """Report launchability for a configured backend the control plane doesn't track.
+
+    The five Milestone-1 harnesses get full evidence-backed status; anything
+    else configured in AGENT_BACKENDS (a test/local backend, for instance)
+    still gets an honest "can this even start" answer instead of vanishing
+    from the roll call entirely.
+    """
+    status, detail = agent_bridge.executable_status(command)
+    if status == "ok":
+        return f"{agent_id}: configured, not control-plane tracked ({detail})"
+    return f"{agent_id}: not runnable here ({detail})"
+
+
 class LLMUnavailable(RuntimeError):
     """The local LLM endpoint refused or dropped the connection for this turn.
 
@@ -527,6 +541,14 @@ class BrainSession:
             if (agent is None or backend == agent or backend.endswith(f":{agent}"))
             and backend not in (excluded or set())
         ]
+        known = set(self._control_plane.agent_ids)
+        rows.extend(
+            _unmanaged_backend_summary(backend_id, command)
+            for backend_id, command in cfg.AGENT_BACKENDS.items()
+            if backend_id not in known
+            and (agent is None or backend_id == agent)
+            and backend_id not in (excluded or set())
+        )
         if not rows:
             missing = (
                 f"there is no agent backend named '{agent}'"
@@ -622,8 +644,19 @@ class BrainSession:
             self._direct_reply = f"{summary}."
             return f"[Agent status: {summary}. Answer from this; do not start any new work.]"
         results = await self._control_plane.list_agents(refresh=False)
+        active = {
+            backend: snapshot
+            for backend, snapshot in results.items()
+            if isinstance(snapshot, AgentSnapshot) and snapshot.observation.current_work is not None
+        }
+        if not active:
+            self._direct_reply = "No active agent tasks are currently running."
+            return (
+                "[Agent status: no active agent tasks are currently running. "
+                "Answer from this; do not start any new work.]"
+            )
         summary = "; ".join(
-            _control_summary(backend, snapshot) for backend, snapshot in results.items()
+            _control_summary(backend, snapshot) for backend, snapshot in active.items()
         )
         self._direct_reply = f"{summary}."
         return f"[Agent status: {summary}. Answer from this; do not start any new work.]"

@@ -10,6 +10,17 @@ see `docs/CHANGELOG.pipecat.md` and https://github.com/pipecat-ai/pipecat.
 
 ## [Unreleased]
 
+## [1.17.0] - 2026-09-18
+
+### Added
+
+- Persistent agent conversations (Task 6 of Milestone 2): AgentConversationHub service
+  layer orchestrates durable per-channel state, floor management, task ownership,
+  memory promotion, and context assembly. Wires Tasks 1-5 modules (store, floor,
+  memory, context, sessions) into a unified hub that handles turn routing (direct
+  address vs. Butler selection), job-event tracking, background completion without
+  floor theft, and deterministic restart recovery via ConversationStore.
+
 ## [1.16.0] - 2026-09-17
 
 ### Added
