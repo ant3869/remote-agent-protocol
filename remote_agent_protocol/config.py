@@ -21,12 +21,17 @@ DATA_DIR.mkdir(parents=True, exist_ok=True)
 
 
 def _env(name: str, default: str) -> str:
-    """Read simple KEY=value overrides from environment or .env."""
+    """Read simple KEY=value overrides from environment or .env.
+
+    ``RAP_ENV_FILE`` names a file to read instead of the repository's .env;
+    set empty, no file is read (the test suite does this).
+    """
     value = os.getenv(name)
     if value:
         return value
-    path = _ROOT / ".env"
-    if path.exists():
+    env_file = os.getenv("RAP_ENV_FILE")
+    path = _ROOT / ".env" if env_file is None else Path(env_file) if env_file else None
+    if path is not None and path.exists():
         for line in path.read_text(encoding="utf-8").splitlines():
             stripped = line.strip()
             if not stripped or stripped.startswith("#") or "=" not in stripped:

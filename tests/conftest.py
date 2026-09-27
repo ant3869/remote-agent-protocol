@@ -21,6 +21,11 @@ import pytest
 # mock's own dispatch behavior.
 os.environ.setdefault("AGENT_MOCK_BACKEND_ENABLED", "1")
 
+# The suite tests the shipped defaults, not whatever the developer's own .env
+# sets (a local wake-word window, a model gateway on localhost). An empty
+# RAP_ENV_FILE tells config not to read a .env at all.
+os.environ.setdefault("RAP_ENV_FILE", "")
+
 # Many tests construct a real VoiceSession/BrainSession without mocking its
 # AgentConversationHub, which (Task 8) restores/saves a durable JSON store on
 # construction and real dispatch. Left at its default path, a test run
