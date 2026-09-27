@@ -27,6 +27,9 @@ class Attempt:
 
     job_id: str
     agent: str
+    # RAP moved the task here after the previous agent couldn't take it,
+    # rather than the user or the model choosing this agent.
+    auto: bool = False
 
 
 @dataclass
@@ -46,6 +49,16 @@ class ButlerTask:
     def latest(self) -> Attempt | None:
         """The most recent attempt, if any was dispatched."""
         return self.attempts[-1] if self.attempts else None
+
+    @property
+    def auto_moves(self) -> int:
+        """How many times RAP has moved this task since an agent was last chosen for it."""
+        moves = 0
+        for attempt in reversed(self.attempts):
+            if not attempt.auto:
+                break
+            moves += 1
+        return moves
 
 
 class TaskLedger:
@@ -113,12 +126,15 @@ class TaskLedger:
         self._save()
         return task
 
-    def attach(self, task_id: str, job_id: str, agent: str) -> None:
-        """Record that ``job_id`` on ``agent`` is the latest attempt at ``task_id``."""
+    def attach(self, task_id: str, job_id: str, agent: str, *, auto: bool = False) -> None:
+        """Record that ``job_id`` on ``agent`` is the latest attempt at ``task_id``.
+
+        ``auto`` marks an attempt RAP started on its own after a failure.
+        """
         task = self._tasks.get(task_id)
         if task is None:
             return
-        task.attempts.append(Attempt(job_id=job_id, agent=agent))
+        task.attempts.append(Attempt(job_id=job_id, agent=agent, auto=auto))
         task.held_token = None
         task.held_agent = ""
         self._save()
@@ -195,7 +211,10 @@ class TaskLedger:
 
 
 def _task_from_dict(row: dict) -> ButlerTask:
-    attempts = [Attempt(job_id=str(a["job_id"]), agent=str(a["agent"])) for a in row["attempts"]]
+    attempts = [
+        Attempt(job_id=str(a["job_id"]), agent=str(a["agent"]), auto=bool(a.get("auto", False)))
+        for a in row["attempts"]
+    ]
     return ButlerTask(
         task_id=str(row["task_id"]),
         subject=str(row["subject"]),

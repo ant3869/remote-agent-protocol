@@ -290,6 +290,39 @@ def test_an_unreadable_ledger_file_starts_empty(tmp_path):
     assert ledger.create("x", "y").task_id == "t1"
 
 
+def test_automatic_moves_count_only_since_the_user_last_chose_an_agent(tmp_path):
+    path = tmp_path / "butler_tasks.json"
+    ledger = TaskLedger(path)
+    task = ledger.create("email", "search email")
+    ledger.attach(task.task_id, "job-1", "hermes")
+    ledger.attach(task.task_id, "job-2", "code-puppy", auto=True)
+    assert task.auto_moves == 1
+    ledger.attach(task.task_id, "job-3", "codex")
+    assert task.auto_moves == 0
+    ledger.attach(task.task_id, "job-4", "claude-code", auto=True)
+
+    restored = TaskLedger(path).get("t1")
+
+    assert [a.auto for a in restored.attempts] == [False, True, False, True]
+    assert restored.auto_moves == 1
+
+
+def test_a_ledger_saved_before_automatic_moves_still_loads(tmp_path):
+    path = tmp_path / "butler_tasks.json"
+    row = {
+        "task_id": "t1",
+        "subject": "s",
+        "instructions": "i",
+        "created_at": 1.0,
+        "attempts": [{"job_id": "job-1", "agent": "hermes"}],
+    }
+    path.write_text(json.dumps({"version": 1, "counter": 1, "tasks": [row]}), encoding="utf-8")
+
+    task = TaskLedger(path).get("t1")
+
+    assert task is not None and task.attempts[0].auto is False
+
+
 @pytest.mark.asyncio
 async def test_get_result_returns_the_full_result():
     bridge = FakeBridge()
