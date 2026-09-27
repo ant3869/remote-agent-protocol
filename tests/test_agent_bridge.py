@@ -431,6 +431,17 @@ class PureHelperTests(unittest.TestCase):
         job_events = [event for event in events if event.get("type") == "agent_job"]
         self.assertEqual(job_events[-1]["machine"], "Laptop")
 
+    def test_a_job_that_never_launched_is_marked_so(self):
+        async def scenario():
+            bridge = agent_bridge.AgentBridge({}, lambda _event: None)
+            job_id = await bridge.start("openclaw", "status")
+            return bridge.get(job_id)
+
+        job = self._run_async(scenario())
+        self.assertEqual(job.status, agent_bridge.STATUS_FAILED)
+        self.assertTrue(job.launch_failed)
+        self.assertFalse(agent_bridge.AgentJob(job_id="j", agent="a", task="t").launch_failed)
+
     @staticmethod
     def _run_async(coro):
         return asyncio.run(coro)

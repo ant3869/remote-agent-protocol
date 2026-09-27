@@ -348,6 +348,7 @@ class AgentJob:
     # before the attempt it finished with (AGENT_MODEL_CHAINS_JSON).
     model_failovers: list[str] = field(default_factory=list)
     host_modified: bool = False  # the job touched the host app's own source
+    launch_failed: bool = False  # never ran: no process could be started for it
     # Consultation bookkeeping. This is what makes the limits structural: an
     # agent may ask for whatever it likes, but depth and chain travel with the
     # job rather than with the request, so no wording gets a job past them.
@@ -2038,6 +2039,7 @@ class AgentBridge:
     async def _fail_fast(self, job: AgentJob, reason: str) -> str:
         job.status = STATUS_FAILED
         job.state = STATE_FAILED
+        job.launch_failed = True
         job.secs = 0.0
         job.lines.append(reason)
         job.summary = reason
