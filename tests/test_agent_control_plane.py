@@ -508,10 +508,15 @@ def _job_event(status: str, **extra) -> dict:
 
 
 def _plane_with(adapter_id: str = "hermes") -> tuple[AgentControlPlane, FakeAgentAdapter]:
+    # The probe's evidence predates the events these tests ingest. Taken at
+    # "now" it could share their timestamp (Windows clocks tick every ~15 ms),
+    # and a tie lets the probe replace the newer event evidence.
+    earlier = datetime.now(UTC) - timedelta(seconds=1)
+    probe = replace(make_observation(adapter_id), observed_at=earlier)
     adapter = FakeAgentAdapter(
         adapter_id,
-        probe=make_observation(adapter_id),
-        discover=make_observation(adapter_id),
+        probe=probe,
+        discover=probe,
         dispatch=JobHandle("self-check", adapter_id),
     )
     return AgentControlPlane({adapter_id: adapter}), adapter
