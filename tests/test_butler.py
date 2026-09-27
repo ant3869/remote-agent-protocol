@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 
 import aiohttp
 import pytest
@@ -75,7 +76,9 @@ async def _plane_with_recent_answers(*names: str) -> AgentControlPlane:
     return plane
 
 
-def _toolbox(bridge, plane, dispatcher, *, confirm_words=("delete",), refuse=None):
+def _toolbox(
+    bridge, plane, dispatcher, *, confirm_words=("delete",), refuse=None, ledger=None, moves=0
+):
     held: dict[str, tuple[str, str]] = {}
 
     def hold(agent, task):
@@ -86,7 +89,7 @@ def _toolbox(bridge, plane, dispatcher, *, confirm_words=("delete",), refuse=Non
     box = ButlerToolbox(
         bridge=bridge,
         control_plane=plane,
-        ledger=TaskLedger(),
+        ledger=ledger if ledger is not None else TaskLedger(),
         dispatch=dispatcher,
         admit=lambda agent, task: refuse,
         needs_confirmation=lambda agent, task: any(w in task.lower() for w in confirm_words),
@@ -94,6 +97,7 @@ def _toolbox(bridge, plane, dispatcher, *, confirm_words=("delete",), refuse=Non
         drop_confirmation=lambda token: held.pop(token, None) is not None,
         aliases={"code puppy": "code-puppy", "claude": "claude-code"},
         fresh_for_secs=120,
+        auto_failovers=moves,
     )
     return box, held
 
@@ -288,6 +292,35 @@ def test_an_unreadable_ledger_file_starts_empty(tmp_path):
 
     assert ledger.newest_first() == []
     assert ledger.create("x", "y").task_id == "t1"
+
+
+@pytest.mark.asyncio
+async def test_after_a_restart_a_recycled_job_id_is_never_an_old_tasks_attempt(tmp_path):
+    """Bridge job ids start over with each process; the ledger outlives it."""
+    path = tmp_path / "butler_tasks.json"
+    before = TaskLedger(path, run_id="run-a")
+    task = before.create("email", "search email for school news")
+    before.attach(task.task_id, "job-1", "hermes")
+    after = TaskLedger(path, run_id="run-b")
+    bridge = FakeBridge()
+    dispatcher = FakeDispatcher(bridge)
+    box, _ = _toolbox(
+        bridge, await _plane_with_recent_answers("codex"), dispatcher, ledger=after, moves=2
+    )
+    # This process's own job-1: unrelated work that then hits a quota.
+    recycled = bridge.add_job("job-1", "codex", "unrelated new work")
+
+    status = await box.call("task_status", {"task": "email"})
+    cancelled = await box.call("cancel_task", {"task": "email"})
+    recycled.status = agent_bridge.STATUS_FAILED
+    recycled.failure_kind = "quota"
+    event = await box.on_job_finished(recycled)
+
+    assert after.by_job("job-1") is None
+    assert status["status"] == "unknown" and "before RAP restarted" in status["summary"]
+    assert cancelled["status"] == "not_running" and bridge.cancelled == []
+    assert dispatcher.calls == [] and "failover" not in event
+    assert after.get("t1").attempts[0].agent == "hermes"
 
 
 def test_automatic_moves_count_only_since_the_user_last_chose_an_agent(tmp_path):
@@ -703,6 +736,65 @@ async def test_an_event_turn_cannot_start_work(butler_session):
 
     assert dispatched == []
     assert reply == "start_task is not available right now."
+
+
+@pytest.mark.asyncio
+async def test_a_task_that_hit_quota_moves_and_its_announcement_says_where(butler_session):
+    session, dispatched = butler_session
+    started = await session._butler_toolbox.call(
+        "start_task",
+        {"agent": "hermes", "instructions": "Search email for school news", "subject": "email"},
+    )
+    job = session._bridge.get("job-b1")
+    job.status = agent_bridge.STATUS_FAILED
+    job.failure_kind = "quota"
+    job.failure_detail = "Gemini 429: quota exhausted"
+
+    await session._announce_agent_job(job)
+
+    assert started["status"] == "started"
+    moved_to = dispatched[-1][0]
+    assert len(dispatched) == 2 and moved_to != "hermes"
+    assert moved_to not in cfg.AGENT_ELEVATED_BACKENDS
+    event = session._agent_events["job-b1:failed"]
+    assert event["failover"] == {"agent": moved_to, "status": "started", "attempt": 2}
+    assert f"RAP moved 'email' to {moved_to} automatically" in event["summary"]
+
+
+def test_failover_follows_its_settings(monkeypatch):
+    monkeypatch.setattr(cfg, "MEMORY_ENABLED", False)
+    monkeypatch.setattr(cfg, "BUTLER_MAX_AUTO_FAILOVERS", 3)
+    on = brain.BrainSession(personas.PERSONAS[0])
+    monkeypatch.setattr(cfg, "BUTLER_AUTO_FAILOVER", False)
+    off = brain.BrainSession(personas.PERSONAS[0])
+
+    assert on._butler_toolbox._auto_failovers == 3
+    assert off._butler_toolbox._auto_failovers == 0
+
+
+@pytest.mark.asyncio
+async def test_the_hubs_guessed_reassignment_stays_out_of_history_for_butler_tasks(
+    butler_session, monkeypatch
+):
+    session, _ = butler_session
+    await session._butler_toolbox.call(
+        "start_task", {"agent": "hermes", "instructions": "Search email", "subject": "email"}
+    )
+    attempts = {"hub-1": "job-b1", "hub-2": "job-elsewhere"}
+    monkeypatch.setattr(
+        session._conversation_hub,
+        "task",
+        lambda task_id: SimpleNamespace(agent_id="hermes", attempt_id=attempts[task_id]),
+    )
+    guess = {"recovery_kind": "reassign", "candidate_agent_id": "codex"}
+
+    await session._relay_hub_intervention({"task_id": "hub-1", "data": guess, "detail": "quota"})
+    butler_owned = [m for m in session._messages if "moving it to codex" in str(m["content"])]
+    await session._relay_hub_intervention({"task_id": "hub-2", "data": guess, "detail": "quota"})
+    other = [m for m in session._messages if "moving it to codex" in str(m["content"])]
+
+    assert butler_owned == []
+    assert len(other) == 1
 
 
 @pytest.mark.asyncio

@@ -49,7 +49,9 @@ from remote_agent_protocol.butler import (
     DispatchOutcome,
     SkillLibrary,
     TaskLedger,
+    TrackRecord,
     WebLookup,
+    history_source,
 )
 from remote_agent_protocol.control_plane import AgentControlPlane, AgentRegistry
 from remote_agent_protocol.control_plane.adapters.base import AgentTask
@@ -281,6 +283,12 @@ class BrainSession:
                 else None
             ),
             announce_checks=self._announce_check_results,
+            track_record=TrackRecord(
+                history_source(cfg.AGENT_HISTORY_FILE, cfg.AGENT_HISTORY_MAX),
+                half_life_days=cfg.AGENT_TRACK_RECORD_HALF_LIFE_DAYS,
+            ),
+            auto_failovers=cfg.BUTLER_MAX_AUTO_FAILOVERS if cfg.BUTLER_AUTO_FAILOVER else 0,
+            elevated=cfg.AGENT_ELEVATED_BACKENDS,
         )
         self._butler = ButlerLoop(
             toolbox=self._butler_toolbox,
@@ -1758,7 +1766,17 @@ class BrainSession:
                     "content": f"[Agent result from {job.agent}: {job.result}]",
                 }
             )
-        self._agent_events[f"{job.job_id}:{job.status}"] = self._butler._toolbox.job_event(job)  # noqa: SLF001
+        # In Butler mode this may also move the task to another agent, and the
+        # event then says so; None means a Butler tool result already said
+        # this job never started, so there is nothing to announce.
+        event = (
+            await self._butler_toolbox.on_job_finished(job)
+            if cfg.BUTLER_TOOLS_ENABLED
+            else self._butler_toolbox.job_event(job)
+        )
+        if event is None:
+            return
+        self._agent_events[f"{job.job_id}:{job.status}"] = event
         while len(self._agent_events) > 120:
             self._agent_events.pop(next(iter(self._agent_events)))
         self._emit(
@@ -1824,6 +1842,16 @@ class BrainSession:
         task_id = event.get("task_id") or None
         task_ref = self._conversation_hub.task(task_id) if task_id else None
         agent_id = task_ref.agent_id if task_ref is not None else ""
+        if (
+            task_ref is not None
+            and task_ref.attempt_id
+            and self._butler_ledger.by_job(task_ref.attempt_id) is not None
+        ):
+            # The hub's line names its own guess at a substitute ("so I'm
+            # moving it to codex") though nothing moves the task. A Butler
+            # task's announcement says what RAP actually did instead.
+            logger.info(f"Hub intervention for Butler task attempt {task_ref.attempt_id} left out")
+            return
         line = present_butler_intervention(
             event.get("data") or {}, agent_id=agent_id, detail=event.get("detail", "")
         )

@@ -24,7 +24,7 @@ from loguru import logger
 from remote_agent_protocol import agent_bridge
 from remote_agent_protocol import agent_status_reporting as agent_status
 from remote_agent_protocol.butler import failover
-from remote_agent_protocol.butler.ledger import ButlerTask, TaskLedger
+from remote_agent_protocol.butler.ledger import Attempt, ButlerTask, TaskLedger
 from remote_agent_protocol.butler.memory import ButlerMemory
 from remote_agent_protocol.butler.skills import SkillLibrary
 from remote_agent_protocol.butler.track_record import TrackRecord
@@ -617,7 +617,7 @@ class ButlerToolbox:
             self._ledger.release(found.held_token)
         latest = found.latest
         if latest is not None:
-            job = self._bridge.get(latest.job_id)
+            job = self._attempt_job(latest)
             if job is not None and job.status in _OPEN_STATES:
                 await self._bridge.cancel(job.job_id)
             target = target or latest.agent
@@ -845,14 +845,20 @@ class ButlerToolbox:
                 "status": "not_started",
                 "summary": f"'{task.subject}' was never started.",
             }
-        job = self._bridge.get(attempt.job_id)
+        job = self._attempt_job(attempt)
         if job is None:
+            summary = (
+                f"RAP no longer holds the record of {attempt.agent}'s attempt."
+                if self._ledger.is_live(attempt)
+                else f"{attempt.agent}'s attempt at '{task.subject}' ran before RAP restarted;"
+                " how it ended isn't known."
+            )
             return {
                 "task": task.task_id,
                 "subject": task.subject,
                 "status": "unknown",
                 "agent": attempt.agent,
-                "summary": f"RAP no longer holds the record of {attempt.agent}'s attempt.",
+                "summary": summary,
             }
         state = _job_status(job, task.task_id, task.subject)
         if len(task.attempts) > 1:
@@ -877,8 +883,8 @@ class ButlerToolbox:
 
         for task in self._ledger.newest_first():
             state = self._task_state(task)
-            seen_jobs.update(a.job_id for a in task.attempts)
-            job = self._bridge.get(task.latest.job_id) if task.latest else None
+            seen_jobs.update(a.job_id for a in task.attempts if self._ledger.is_live(a))
+            job = self._attempt_job(task.latest) if task.latest else None
             ended = _ended_at(job) if job else datetime.fromtimestamp(task.created_at, UTC)
             if keep(state["status"], ended):
                 rows.append(_row(state, ended, now))
@@ -920,7 +926,7 @@ class ButlerToolbox:
             }
         job = None
         if found is not None and found.latest is not None:
-            job = self._bridge.get(found.latest.job_id)
+            job = self._attempt_job(found.latest)
         elif found is None:
             job = self._loose_job(task)
         if job is None or job.status not in _OPEN_STATES:
@@ -936,7 +942,7 @@ class ButlerToolbox:
     async def _tool_get_result(self, task: str | None = None) -> dict:
         found = self._ledger.resolve(task)
         job = (
-            self._bridge.get(found.latest.job_id)
+            self._attempt_job(found.latest)
             if found is not None and found.latest is not None
             else (self._loose_job(task) if found is None else None)
         )
@@ -979,6 +985,14 @@ class ButlerToolbox:
         if job.failure_detail and job.status != agent_bridge.STATUS_DONE:
             state["failure_detail"] = job.failure_detail[:600]
         return state
+
+    def _attempt_job(self, attempt: Attempt) -> agent_bridge.AgentJob | None:
+        """The bridge job behind ``attempt``; None for one from before a restart.
+
+        Job ids start over with each process, so an older attempt's id may now
+        name someone else's job.
+        """
+        return self._bridge.get(attempt.job_id) if self._ledger.is_live(attempt) else None
 
     def _loose_job(self, reference: str | None) -> agent_bridge.AgentJob | None:
         """A bridge job that no Butler task owns (started from the GUI or the router)."""

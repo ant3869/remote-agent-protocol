@@ -858,6 +858,17 @@ BUTLER_TASKS_FILE = _env("BUTLER_TASKS_FILE", str(DATA_DIR / "butler_tasks.json"
 # "What's been going on" covers work that finished within this window, beside
 # whatever is still running.
 BUTLER_RECENT_TASK_SECS = float(_env("BUTLER_RECENT_TASK_SECS", "7200"))
+# When an agent can't take a Butler task at all (quota, rate limit, sign-in,
+# unknown model, or no process started), RAP starts the same task on another
+# agent that is up, at most this many times per task before asking the user.
+# It never moves work that needs confirmation, or moves work from an agent
+# outside AGENT_ELEVATED_BACKENDS to one inside it.
+BUTLER_AUTO_FAILOVER = _env_bool("BUTLER_AUTO_FAILOVER", True)
+BUTLER_MAX_AUTO_FAILOVERS = int(_env("BUTLER_MAX_AUTO_FAILOVERS", "2"))
+# Each agent's track record (from AGENT_HISTORY_FILE) weighs an outcome this
+# many days old half as much as one from today. The Butler sees the record,
+# and it breaks ties between agents RAP could move a task to.
+AGENT_TRACK_RECORD_HALF_LIFE_DAYS = float(_env("AGENT_TRACK_RECORD_HALF_LIFE_DAYS", "14"))
 # Skills: <name>/SKILL.md instruction packs (the Claude Code layout) the Butler
 # loads when a request matches one. The packaged ones come first; a skill here
 # with the same name replaces it. Empty offers only the packaged skills.

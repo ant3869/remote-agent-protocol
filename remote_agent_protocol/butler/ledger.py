@@ -13,12 +13,16 @@ import json
 import os
 import re
 import time
+import uuid
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 from loguru import logger
 
 _MAX_TASKS = 50
+# Bridge job ids start over with each process, so an attempt is only known by
+# its job id within the run that started it.
+RUN_ID = uuid.uuid4().hex[:12]
 
 
 @dataclass
@@ -30,6 +34,8 @@ class Attempt:
     # RAP moved the task here after the previous agent couldn't take it,
     # rather than the user or the model choosing this agent.
     auto: bool = False
+    # The process run that started it ('' when saved before runs were kept).
+    run: str = ""
 
 
 @dataclass
@@ -64,16 +70,23 @@ class ButlerTask:
 class TaskLedger:
     """Butler tasks, newest last, bounded, optionally kept in a JSON file."""
 
-    def __init__(self, path: str | Path | None = None) -> None:
+    def __init__(self, path: str | Path | None = None, *, run_id: str = RUN_ID) -> None:
         """Load the tasks saved at ``path``, or start empty.
 
         Args:
             path: JSON file to keep the ledger in. None keeps it in memory only.
+            run_id: This process's run; attempts from other runs are history,
+                never matched to a live job.
         """
         self._path = Path(path) if path else None
+        self._run_id = run_id
         self._tasks: dict[str, ButlerTask] = {}
         self._counter = 0
         self._load()
+
+    def is_live(self, attempt: Attempt) -> bool:
+        """Whether ``attempt`` was started in this run, so its job id means its job."""
+        return attempt.run == self._run_id
 
     def _load(self) -> None:
         if self._path is None or not self._path.exists():
@@ -134,7 +147,7 @@ class TaskLedger:
         task = self._tasks.get(task_id)
         if task is None:
             return
-        task.attempts.append(Attempt(job_id=job_id, agent=agent, auto=auto))
+        task.attempts.append(Attempt(job_id=job_id, agent=agent, auto=auto, run=self._run_id))
         task.held_token = None
         task.held_agent = ""
         self._save()
@@ -171,9 +184,13 @@ class TaskLedger:
         return self._tasks.get(task_id)
 
     def by_job(self, job_id: str) -> ButlerTask | None:
-        """The task that ``job_id`` is an attempt of."""
+        """The task that this run's job ``job_id`` is an attempt of."""
         return next(
-            (t for t in self._tasks.values() if any(a.job_id == job_id for a in t.attempts)),
+            (
+                t
+                for t in self._tasks.values()
+                if any(a.job_id == job_id and self.is_live(a) for a in t.attempts)
+            ),
             None,
         )
 
@@ -212,7 +229,12 @@ class TaskLedger:
 
 def _task_from_dict(row: dict) -> ButlerTask:
     attempts = [
-        Attempt(job_id=str(a["job_id"]), agent=str(a["agent"]), auto=bool(a.get("auto", False)))
+        Attempt(
+            job_id=str(a["job_id"]),
+            agent=str(a["agent"]),
+            auto=bool(a.get("auto", False)),
+            run=str(a.get("run", "")),
+        )
         for a in row["attempts"]
     ]
     return ButlerTask(
