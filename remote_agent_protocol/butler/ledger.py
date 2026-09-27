@@ -36,6 +36,8 @@ class Attempt:
     auto: bool = False
     # The process run that started it ('' when saved before runs were kept).
     run: str = ""
+    # False when no process could be started for it: nothing was attempted.
+    started: bool = True
 
 
 @dataclass
@@ -58,12 +60,16 @@ class ButlerTask:
 
     @property
     def auto_moves(self) -> int:
-        """How many times RAP has moved this task since an agent was last chosen for it."""
+        """How many times RAP has moved this task since an agent was last chosen for it.
+
+        A move to an agent that couldn't even start doesn't count: no work was
+        tried there.
+        """
         moves = 0
         for attempt in reversed(self.attempts):
             if not attempt.auto:
                 break
-            moves += 1
+            moves += attempt.started
         return moves
 
 
@@ -152,6 +158,16 @@ class TaskLedger:
         task.held_agent = ""
         self._save()
 
+    def mark_unstarted(self, task_id: str, job_id: str) -> None:
+        """Record that ``job_id``'s process never started, so the attempt did nothing."""
+        task = self._tasks.get(task_id)
+        if task is None:
+            return
+        for attempt in task.attempts:
+            if attempt.job_id == job_id and self.is_live(attempt):
+                attempt.started = False
+        self._save()
+
     def amend(self, task_id: str, instructions: str) -> None:
         """Replace ``task_id``'s instructions, e.g. with a user's correction added."""
         task = self._tasks.get(task_id)
@@ -234,6 +250,7 @@ def _task_from_dict(row: dict) -> ButlerTask:
             agent=str(a["agent"]),
             auto=bool(a.get("auto", False)),
             run=str(a.get("run", "")),
+            started=bool(a.get("started", True)),
         )
         for a in row["attempts"]
     ]

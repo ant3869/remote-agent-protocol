@@ -763,9 +763,14 @@ class ButlerToolbox:
         return event
 
     async def _move(self, task: ButlerTask, failed: agent_bridge.AgentJob) -> failover.Move:
-        """Start ``task`` on the best agent that may take it after ``failed``."""
+        """Start ``task`` on the best agent that may take it after ``failed``.
+
+        Each candidate is tried at most once, so the walk ends; an agent that
+        couldn't even start doesn't use up one of the task's moves.
+        """
         tried = [attempt.agent for attempt in task.attempts]
         withheld: list[str] = []
+        gated: list[str] = []
         refusals: list[str] = []
         unstarted: list[str] = []
         if task.auto_moves < self._auto_failovers:
@@ -782,10 +787,9 @@ class ButlerToolbox:
                 now=datetime.now(UTC),
             )
             for agent in candidates:
-                if task.auto_moves >= self._auto_failovers:
-                    break
                 if self._needs_confirmation(agent, task.instructions):
-                    return failover.Move(reason="moving it would need the user's confirmation")
+                    gated.append(agent)
+                    continue
                 refusal = self._admit(agent, task.instructions)
                 if refusal is not None:
                     refusals.append(f"{agent} refused it ({refusal})")
@@ -802,6 +806,7 @@ class ButlerToolbox:
                 )
                 started = self._bridge.get(outcome.job_id)
                 if started is not None and started.launch_failed:
+                    self._ledger.mark_unstarted(task.task_id, outcome.job_id)
                     unstarted.append(outcome.agent)
                     continue
                 return failover.Move(agent=outcome.agent, unstarted=tuple(unstarted))
@@ -811,6 +816,7 @@ class ButlerToolbox:
                 limit_reached=task.auto_moves >= self._auto_failovers,
                 tried=[attempt.agent for attempt in task.attempts],
                 withheld=withheld,
+                gated=gated,
                 refusals=refusals,
                 unstarted=unstarted,
             ),

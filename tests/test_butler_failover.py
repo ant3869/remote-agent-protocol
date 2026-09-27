@@ -71,6 +71,7 @@ def _box(
     confirm_words=("delete",),
     refuse=None,
     history=(),
+    needs=None,
 ):
     return ButlerToolbox(
         bridge=bridge,
@@ -78,7 +79,8 @@ def _box(
         ledger=TaskLedger(),
         dispatch=dispatcher,
         admit=refuse or (lambda agent, task: None),
-        needs_confirmation=lambda agent, task: any(w in task.lower() for w in confirm_words),
+        needs_confirmation=needs
+        or (lambda agent, task: any(w in task.lower() for w in confirm_words)),
         hold_confirmation=lambda agent, task: "confirm-1",
         drop_confirmation=lambda token: True,
         aliases={},
@@ -367,3 +369,37 @@ async def test_list_agents_and_system_notes_carry_the_track_record():
 
     assert "0 of its last 1 job done; the latest failed just now (quota)" in listed["summary"]
     assert "Recent real work by agent: hermes:" in box.system_notes()
+
+
+@pytest.mark.asyncio
+async def test_an_agent_that_cannot_start_does_not_use_up_a_move():
+    bridge = FakeBridge(("hermes", "code-puppy", "openclaw"))
+    dispatcher = LaunchFailingDispatcher(bridge, broken={"code-puppy"})
+    box = _box(bridge, await _plane(up=("hermes", "code-puppy", "openclaw")), dispatcher, moves=1)
+    dispatcher.box = box
+    await _start(box)
+
+    event = await box.on_job_finished(_fail(bridge, "job-1"))
+
+    assert [agent for agent, _ in dispatcher.calls] == ["hermes", "code-puppy", "openclaw"]
+    assert event["failover"]["agent"] == "openclaw"
+    assert "after code-puppy couldn't start" in event["summary"]
+    assert box.ledger.get("t1").auto_moves == 1
+
+
+@pytest.mark.asyncio
+async def test_a_candidate_that_would_need_confirmation_is_passed_over():
+    bridge = FakeBridge(("codex", "claude-code", "hermes"))
+    dispatcher = FakeDispatcher(bridge)
+    box = _box(
+        bridge,
+        await _plane(up=("codex", "claude-code", "hermes")),
+        dispatcher,
+        elevated=("codex", "claude-code"),
+        needs=lambda agent, task: agent == "claude-code",
+    )
+    await _start(box, agent="codex")
+
+    await box.on_job_finished(_fail(bridge, "job-1"))
+
+    assert dispatcher.calls[-1][0] == "hermes"

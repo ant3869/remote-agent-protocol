@@ -128,6 +128,7 @@ def no_move_reason(
     limit_reached: bool,
     tried: Iterable[str],
     withheld: Collection[str],
+    gated: Collection[str],
     refusals: Collection[str],
     unstarted: Collection[str],
 ) -> str:
@@ -135,6 +136,8 @@ def no_move_reason(
     parts = []
     if unstarted:
         parts.append(f"{', '.join(unstarted)} couldn't start either")
+    if gated:
+        parts.append(f"moving it to {', '.join(gated)} would need the user's confirmation")
     if limit_reached:
         agents = ", ".join(dict.fromkeys(tried))
         plural = "s" if moves_used != 1 else ""
