@@ -458,6 +458,33 @@ job reaches the Butler as the result of a synthetic `task_status` call, with
 only read-only tools offered, so an update is narrated from its data and can
 never start work by itself. Design: `docs/superpowers/specs/2026-09-26-tool-calling-butler-design.md`.
 
+**Auto-failover.** Before a finished job is announced,
+`ButlerToolbox.on_job_finished` checks whether it was its task's current attempt
+and failed without getting to work: `quota`, `rate_limit`, `capacity`, `auth`,
+`model_not_found`, or `AgentJob.launch_failed`, all after the bridge's own model
+chain. If it was, RAP starts the same ledger task on another agent, marked
+`auto`, and the announcement event carries `failover` with where it went or why
+it stayed. Candidates (`butler.failover`) exclude agents already tried, `mock`,
+and any agent with current evidence that it is down. They are ranked by verified
+response, then idle before busy, then track record. An agent outside
+`AGENT_ELEVATED_BACKENDS` never hands work to one inside it. Work that needs
+confirmation never moves, and every move passes admission. Moves stop after
+`BUTLER_MAX_AUTO_FAILOVERS` since the user last chose an agent. The next agent
+gets RAP's note on the step the failed one reported finishing, and an elevated
+target gets only the step number, never the other agent's words. A job that
+fails to launch inside a Butler dispatch is reported by that tool call as
+`failed_to_start` (and moved there), not announced separately. For Butler-owned
+attempts, the hub's intervention line is not added to history, since it names a
+substitute nothing starts. `butler.TrackRecord` scores each agent from
+`AGENT_HISTORY_FILE`, with outcomes decaying over
+`AGENT_TRACK_RECORD_HALF_LIFE_DAYS`. Its one-line summaries appear in the Butler's
+notes and in `list_agents`.
+
+Ledger attempts record the process run that started them. Bridge job ids start
+over with each run, so only this run's attempts are matched to live jobs, and
+older ones report that they ran before the restart. Design:
+`docs/superpowers/specs/2026-09-27-agent-failover-design.md`.
+
 ### Agent health evidence
 
 A roll call ("check all the agents") answers from control-plane evidence,

@@ -12,6 +12,24 @@ see `docs/CHANGELOG.pipecat.md` and https://github.com/pipecat-ai/pipecat.
 
 ### Added
 
+- When an agent can't take a task at all (out of quota, rate-limited, over
+  capacity, signed out, no such model, or it never started), the Butler's
+  task moves to the next agent that is up, and you hear one line saying
+  where it went ("Hermes is out of quota, so Code Puppy has the email
+  search"). Agents that answered recently come first, then idle ones, then
+  the ones with the better record. It moves at most twice per task before
+  asking (`BUTLER_MAX_AUTO_FAILOVERS`; `BUTLER_AUTO_FAILOVER=false` turns it
+  off). Work that needs confirmation never moves on its own, and neither
+  does work on Hermes or Code Puppy going to an agent that runs tools
+  unattended (OpenClaw, Codex, Claude Code): that choice stays yours. If the
+  failed agent reported progress, the next one is told what was already
+  done.
+- The Butler sees each agent's recent record, such as "3 of its last 5 jobs
+  done; the latest failed 20 min ago (quota)", in its notes and in
+  `list_agents`. When you don't name an agent, it prefers one that has been
+  finishing its work. The record comes from the job history, so it survives
+  restarts. Older outcomes count for less
+  (`AGENT_TRACK_RECORD_HALF_LIFE_DAYS`, default 14).
 - Eight more packaged skills written for this setup: `pick-agent` (which
   agent for which work), `keep-trying` (fail over until one works),
   `agent-trouble` (what's wrong with an agent and how to fix it),
@@ -134,6 +152,16 @@ see `docs/CHANGELOG.pipecat.md` and https://github.com/pipecat-ai/pipecat.
 
 ### Fixed
 
+- After a restart, a Butler task from before could be mistaken for new,
+  unrelated work, because agent job numbers start over with each run. Asking
+  how the old task went reported the new job's state, and cancelling or
+  correcting the old task could stop the new job. Old attempts now say they
+  ran before the restart, and nothing acts on them.
+- When an agent couldn't even start, `start_task` said it had started and
+  that no result was in yet. It now says the agent couldn't start, and why.
+- After an agent failed, the conversation history could say "so I'm moving it
+  to Codex" when nothing moved. For the Butler's tasks, only what RAP actually
+  did is recorded.
 - Jobs are no longer killed for errors that belong to someone else. An agent
   that prints its prompt back (Hermes does) could be stopped as "out of quota"
   because the prompt quoted an old provider error; output that only repeats
