@@ -56,7 +56,7 @@ class SessionDelegationTests(unittest.TestCase):
         prompt = voice_session._system_instruction()
 
         self.assertIn("Hermes is female", prompt)
-        self.assertIn("do not refer to her with male-coded terms", prompt)
+        self.assertIn("refer to her as she/her, never he/him", prompt)
 
     def test_implicit_delegation_uses_runtime_default_backend(self):
         parsed = session_processors.resolve_delegation(
