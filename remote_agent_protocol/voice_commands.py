@@ -1232,11 +1232,14 @@ _SECRET_EGRESS_RE = re.compile(
     re.IGNORECASE,
 )
 
-# Words that name an action without asking for it. A prohibition drops only its
-# verb list, so "don't stop until you delete it" still keeps "delete it". A state
-# asked about ("check if X is installed") drops only up to its participle.
+# Words that name an action without asking for it. A prohibition drops one verb,
+# or a list only when it ends in "or" ("do not reply to, delete, or mark"), so
+# "don't stop until you delete it" and "do not wait, delete the files" keep their
+# real request. A state asked about ("check if X is installed") drops only up to
+# its participle.
+_VERB = r"[a-z]+(?:\s+(?:to|from|on))?"
 _PROHIBITED_VERBS_RE = re.compile(
-    r"\b(?:do\s+not|don't|never)\s+(?:[a-z]+(?:,\s*(?:or\s+|and\s+)?|\s+(?:or|and)\s+))*[a-z]+"
+    rf"\b(?:do\s+not|don't|never)\s+(?:{_VERB}(?:,\s*{_VERB})*,?\s+(?:or|nor)\s+{_VERB}|{_VERB})"
 )
 _STATE_QUESTION_RE = re.compile(
     r"\b(?:if|whether)\s+[^,.;:()]*?\b(?:is|are|was|were|has\s+been|have\s+been)\s+"

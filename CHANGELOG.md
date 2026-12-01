@@ -12,6 +12,15 @@ see `docs/CHANGELOG.pipecat.md` and https://github.com/pipecat-ai/pipecat.
 
 ### Added
 
+- Talking to an agent by name goes straight to it. "Codex, check the login
+  bug", "ask Hermes to summarize my inbox" or a typed "@codex …" starts the
+  task with your own words and no Butler round trip, and you hear a short
+  acknowledgement. Confirmation, admission and failover work as before; if
+  the task is held or refused, the Butler explains why. A request that points
+  back ("Codex, do it", "same thing") still goes to the Butler, which works
+  out what you meant. Clicking an agent in the side panel addresses your next
+  message to it.
+
 - When an agent can't take a task at all (out of quota, rate-limited, over
   capacity, signed out, no such model, or it never started), the Butler's
   task moves to the next agent that is up, and you hear one line saying
@@ -158,6 +167,11 @@ see `docs/CHANGELOG.pipecat.md` and https://github.com/pipecat-ai/pipecat.
   so does any task that writes or sends a password, token, API key or other
   credential somewhere. Checking a secret, or asking how to store one, still
   runs at once.
+- Email checks and agent check-ups no longer stop to ask for confirmation.
+  Confirmation now looks only at what a task asks for: "do not reply to,
+  delete, archive, or mark anything" and "check if it is installed" no longer
+  count as deleting or installing. A task that writes a token into a new file
+  ("create a text file containing the token") now waits for confirmation.
 - Codex no longer shows as down when it is working. Its self-check reply sat
   behind its own startup output (config warnings, MCP connection errors, hook
   lines), and RAP kept only the first part of that output, so the reply never

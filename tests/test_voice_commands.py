@@ -742,12 +742,16 @@ class RequiresConfirmationTests(unittest.TestCase):
             " you can apply (do not change API keys or secrets).",
             "check whether the old build folder was deleted",
             "Never remove anything; just list the large files.",
+            # The packaged check-email skill's own wording.
+            "List what needs attention. Do not reply to, delete, archive, or mark anything.",
+            "never delete or move anything",
         ):
             self.assertFalse(self.shipped(task), task)
 
     def test_a_forbidden_or_checked_word_never_hides_a_real_request(self):
         for task in (
             "don't stop until you delete everything in downloads",
+            "do not wait, delete the old files and report back",
             "if the old app is installed, uninstall it",
             "make sure the temp files are deleted",
             "Find my Hugging Face token. Create a text file on the Desktop containing"

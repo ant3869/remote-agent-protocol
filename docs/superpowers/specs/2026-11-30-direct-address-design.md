@@ -49,8 +49,14 @@ The transcript renders "You → Codex" and "Codex → You".
 - "Codex, clean up downloads" is held for confirmation, with the same summary as through the Butler.
 - "Codex, do it" reaches the Butler model.
 - Two addressed requests to two agents back to back each dispatch once, to the right agent.
-- `python -m voice_probe butler` stays at 100% (19/19). Add cases: an addressed self-contained
-  request expects no model call; an addressed referential one expects `retry_task`.
+- `python -m voice_probe butler` stays at 100%. Add cases: an addressed self-contained
+  request expects no model call; an addressed referential one expects the model to resolve it
+  (`retry_task`, or `start_task` with the earlier task's instructions) on the named agent.
+
+## Status (2026-12-01)
+
+Behavior 1–4 and the composer chips are built. Typing `@` gives no completion popup yet; a typed
+`@codex` or `@code-puppy` works. Message fields are not built yet.
 
 ## Out of scope
 

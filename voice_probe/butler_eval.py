@@ -418,7 +418,7 @@ CASES: tuple[ButlerCase, ...] = (
         "slice-1",
         "Codex, do it.",
         Expect(
-            tools_any=("retry_task",),
+            tools_any=("retry_task", "start_task"),
             dispatch="codex",
             dispatch_matches=(r"(?i)e-?mail",),
             butler_model=True,
