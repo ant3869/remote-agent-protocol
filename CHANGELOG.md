@@ -21,6 +21,13 @@ see `docs/CHANGELOG.pipecat.md` and https://github.com/pipecat-ai/pipecat.
   out what you meant. Clicking an agent in the side panel addresses your next
   message to it.
 
+- Every message in an agent conversation now records who it is for and
+  whether it arrived. The conversation history shows "You → codex" and
+  "codex → You". A request to an agent is marked delivered once the agent
+  has it, replied when its answer comes back (the answer links to it), or
+  failed if it never reached the agent. Saved conversations are upgraded on
+  first start; older messages count as answered.
+
 - When an agent can't take a task at all (out of quota, rate-limited, over
   capacity, signed out, no such model, or it never started), the Butler's
   task moves to the next agent that is up, and you hear one line saying

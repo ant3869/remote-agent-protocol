@@ -102,3 +102,11 @@ test("memory detail fields report no source turns rather than an empty string", 
   });
   assert.deepEqual(fields.find(([label]) => label === "Source turns"), ["Source turns", "none"]);
 });
+
+test("a hub history entry names its sender and recipients", () => {
+  assert.equal(conversation.historyEntryName({speaker_id: "ant", speaker_role: "user", recipients: ["codex"]}), "You → codex");
+  assert.equal(conversation.historyEntryName({speaker_id: "codex", speaker_role: "agent", recipients: ["user"]}), "codex → You");
+  assert.equal(conversation.historyEntryName({speaker_id: "codex", speaker_role: "agent", recipients: ["hermes", "user"]}), "codex → hermes, You");
+  assert.equal(conversation.historyEntryName({speaker_id: "OpenClaw", speaker_role: "agent"}), "OpenClaw");
+  assert.equal(conversation.historyEntryName({}), "Unknown");
+});

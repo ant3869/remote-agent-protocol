@@ -21,6 +21,8 @@ from remote_agent_protocol.conversation_hub.factory import build_conversation_hu
 from remote_agent_protocol.conversation_hub.floor import FloorManager
 from remote_agent_protocol.conversation_hub.memory import MemoryRepository
 from remote_agent_protocol.conversation_hub.models import (
+    Delivery,
+    MessageKind,
     ResultKind,
     SessionBinding,
     SessionStrategy,
@@ -603,3 +605,43 @@ async def test_restart_restores_channels_turns_and_tasks(tmp_path):
     assert restarted.task(disposition.task_id).agent_id == "openclaw"
     assert len(restarted.turns("agent:openclaw")) == 1
     assert "conversation_channel_restored" in [item["event"] for item in events]
+
+
+@pytest.mark.asyncio
+async def test_an_addressed_request_is_delivered_then_replied_to(tmp_path):
+    """The user's turn is a request to its agent; the result turn answers it."""
+    hub, registry, adapters = make_hub(tmp_path)
+    disposition = await hub.handle_turn(turn_request("OpenClaw, check my email"))
+    (request,) = hub.turns("agent:openclaw")
+
+    assert request.recipients == ("openclaw",)
+    assert request.kind == MessageKind.REQUEST
+    assert request.delivery == Delivery.DELIVERED
+
+    await hub.handle_job_event(
+        {
+            "type": "agent_job",
+            "agent": "openclaw",
+            "job_id": hub.task(disposition.task_id).attempt_id,
+            "status": "done",
+            "result": "Inbox is clear.",
+        }
+    )
+
+    request, reply = hub.turns("agent:openclaw")
+    assert request.delivery == Delivery.REPLIED
+    assert reply.reply_to == request.turn_id
+    assert reply.recipients == ("user",)
+    assert reply.kind == MessageKind.SEND
+
+
+@pytest.mark.asyncio
+async def test_a_request_that_cannot_be_dispatched_is_marked_failed(tmp_path):
+    adapters = make_adapters()
+    adapters["openclaw"].dispatch_in_session.side_effect = RuntimeError("harness offline")
+    hub, registry, adapters = make_hub(tmp_path, adapters=adapters)
+
+    await hub.handle_turn(turn_request("OpenClaw, check my email"))
+
+    (request,) = hub.turns("agent:openclaw")
+    assert request.delivery == Delivery.FAILED

@@ -44,10 +44,12 @@ from .memory import MemoryRepository, PromotionReason
 from .models import (
     AgentChannel,
     ConversationTurn,
+    Delivery,
     FloorState,
     MemoryConfidence,
     MemoryScope,
     MemoryStatus,
+    MessageKind,
     ResultKind,
     ScopedMemory,
     SessionBinding,
@@ -305,6 +307,12 @@ class AgentConversationHub:
             return None
         return max(candidates, key=lambda task_id: self._tasks[task_id].updated_at)
 
+    def _set_delivery(self, turn_id: str, delivery: Delivery) -> None:
+        self._turns = [
+            replace(turn, delivery=delivery) if turn.turn_id == turn_id else turn
+            for turn in self._turns
+        ]
+
     def _sole_active_task_id(self, agent_id: str) -> str | None:
         """Return an unambiguous active task for direct addressing, else None."""
         candidates = [
@@ -341,6 +349,9 @@ class AgentConversationHub:
             now=now,
             task_id=task_id,
             contract_version=channel.communication_contract_version,
+            recipients=(target_id,),
+            kind=MessageKind.REQUEST,
+            delivery=Delivery.QUEUED,
         )
         self._turns.append(user_turn)
 
@@ -359,6 +370,7 @@ class AgentConversationHub:
         try:
             package = self._context_assembler.assemble(context_request)
         except ValueError as exc:
+            self._set_delivery(user_turn.turn_id, Delivery.FAILED)
             return await self._butler_intervention(
                 request, decision, task_id, f"Context could not be assembled: {exc}"
             )
@@ -371,6 +383,7 @@ class AgentConversationHub:
 
         adapter = self._adapters.get(target_id)
         if adapter is None:
+            self._set_delivery(user_turn.turn_id, Delivery.FAILED)
             return await self._butler_intervention(
                 request, decision, task_id, f"{target_id} has no configured session adapter."
             )
@@ -386,10 +399,12 @@ class AgentConversationHub:
         try:
             handle = await self._sessions.dispatch(channel.channel_id, adapter, package)
         except Exception as exc:  # noqa: BLE001 - normalized into a Butler intervention
+            self._set_delivery(user_turn.turn_id, Delivery.FAILED)
             return await self._butler_intervention(
                 request, decision, task_id, f"Dispatch failed: {exc}"
             )
 
+        self._set_delivery(user_turn.turn_id, Delivery.DELIVERED)
         self._emit(
             SESSION_BOUND, channel.channel_id, task_id=task_id, detail="Session bound for dispatch."
         )
@@ -455,6 +470,9 @@ class AgentConversationHub:
             full_text=request.text,
             now=request.created_at,
             task_id=decision.task_id,
+            recipients=(decision.target_id,),
+            kind=MessageKind.SEND,
+            delivery=Delivery.DELIVERED,
         )
         self._turns.append(turn)
         next_floor = decision.next_floor_id or decision.target_id
@@ -752,6 +770,15 @@ class AgentConversationHub:
                     full_text = envelope.full_text
                     spoken_text = envelope.spoken_text
 
+            request_ids = [
+                turn.turn_id
+                for turn in self._turns
+                if turn.task_id == task.task_id
+                and turn.kind is MessageKind.REQUEST
+                and turn.delivery is Delivery.DELIVERED
+            ]
+            for request_id in request_ids:
+                self._set_delivery(request_id, Delivery.REPLIED)
             turn = ConversationTurn.new(
                 channel_id=channel.channel_id,
                 speaker_id=agent_id,
@@ -766,6 +793,10 @@ class AgentConversationHub:
                     "attempt_id": job_id,
                     "artifact_refs": list(task.artifact_refs),
                 },
+                recipients=("user",),
+                reply_to=request_ids[-1] if request_ids else None,
+                kind=MessageKind.SEND,
+                delivery=Delivery.DELIVERED,
             )
             self._turns.append(turn)
             self._tasks[task.task_id] = replace(task, status=new_status, updated_at=now)

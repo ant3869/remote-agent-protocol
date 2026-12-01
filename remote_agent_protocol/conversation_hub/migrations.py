@@ -23,8 +23,10 @@ from remote_agent_protocol import job_store, memory
 from .models import (
     AgentChannel,
     ConversationTurn,
+    Delivery,
     FloorState,
     MemoryStatus,
+    MessageKind,
     ResultKind,
     ScopedMemory,
     TaskReference,
@@ -53,6 +55,7 @@ def migrate(
 
     channels = _ensure_channels(result.channels, agent_id_set, now)
     turns, metadata = _import_legacy_coordinator_history(result.turns, result.metadata, now)
+    turns = _backfill_message_fields(turns)
     task_references = _bind_unbound_jobs(result.task_references, agent_id_set, now)
     task_references, channels, floor_state = _resolve_stale_tasks(
         task_references, channels, result.floor_state, now
@@ -151,6 +154,32 @@ def _import_legacy_coordinator_history(
         )
     metadata["legacy_import_done"] = True
     return turns, metadata
+
+
+def _backfill_message_fields(turns: list[ConversationTurn]) -> list[ConversationTurn]:
+    """Address a turn saved before messages had recipients, from the channel it is in.
+
+    A user turn went to the channel's agent; anything else went to the user. Every such
+    turn is history by now, so it counts as answered.
+    """
+    result = []
+    for turn in turns:
+        if turn.kind is not None:
+            result.append(turn)
+            continue
+        if turn.speaker_role == "user":
+            recipient = turn.channel_id.removeprefix("agent:").removeprefix("coordinator:")
+        else:
+            recipient = "user"
+        result.append(
+            replace(
+                turn,
+                recipients=(recipient,),
+                kind=MessageKind.SEND,
+                delivery=Delivery.REPLIED,
+            )
+        )
+    return result
 
 
 def _bind_unbound_jobs(

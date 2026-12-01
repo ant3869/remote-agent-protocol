@@ -55,8 +55,12 @@ The transcript renders "You → Codex" and "Codex → You".
 
 ## Status (2026-12-01)
 
-Behavior 1–4 and the composer chips are built. Typing `@` gives no completion popup yet; a typed
-`@codex` or `@code-puppy` works. Message fields are not built yet.
+Behavior 1–4, the composer chips and the message fields are built. Typing `@` gives no completion
+popup yet; a typed `@codex` or `@code-puppy` works. The schema version stays 1: the fields are
+optional on load and `migrations._backfill_message_fields` fills them in. A user turn that only
+moves the floor (no dispatch) is a `send`; every request a result answers moves to `replied`, and
+the result's `reply_to` names the latest. The transcript shows agent ids ("You → codex"), not
+display names.
 
 ## Out of scope
 

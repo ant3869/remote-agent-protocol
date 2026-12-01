@@ -44,6 +44,23 @@ class ResultKind(StrEnum):
     FAILURE = "failure"
 
 
+class MessageKind(StrEnum):
+    """What a message asks of its recipients."""
+
+    SEND = "send"
+    REQUEST = "request"
+    MAIL = "mail"
+
+
+class Delivery(StrEnum):
+    """Where a message is on its way to its recipients."""
+
+    QUEUED = "queued"
+    DELIVERED = "delivered"
+    REPLIED = "replied"
+    FAILED = "failed"
+
+
 class SessionStrategy(StrEnum):
     """How a physical harness session preserves logical-channel continuity."""
 
@@ -198,6 +215,11 @@ class ConversationTurn:
     contract_version: int | None
     created_at: datetime
     metadata: dict[str, Any] = field(default_factory=dict)
+    # Agent ids or "user"; empty on a turn saved before messages had recipients.
+    recipients: tuple[str, ...] = ()
+    reply_to: str | None = None
+    kind: MessageKind | None = None
+    delivery: Delivery | None = None
 
     def __post_init__(self) -> None:
         """Require an aware timestamp for direct construction as well as restoration."""
@@ -217,6 +239,10 @@ class ConversationTurn:
         result_kind: ResultKind | None = None,
         contract_version: int | None = None,
         metadata: dict[str, Any] | None = None,
+        recipients: tuple[str, ...] = (),
+        reply_to: str | None = None,
+        kind: MessageKind | None = None,
+        delivery: Delivery | None = None,
     ) -> ConversationTurn:
         """Create a uniquely identified turn with an explicit timestamp."""
         return cls(
@@ -231,6 +257,10 @@ class ConversationTurn:
             contract_version=contract_version,
             created_at=_aware(now, "now"),
             metadata=dict(metadata or {}),
+            recipients=tuple(recipients),
+            reply_to=reply_to,
+            kind=kind,
+            delivery=delivery,
         )
 
     def to_dict(self) -> dict[str, Any]:
@@ -247,6 +277,10 @@ class ConversationTurn:
             "contract_version": self.contract_version,
             "created_at": _timestamp(self.created_at),
             "metadata": self.metadata,
+            "recipients": list(self.recipients),
+            "reply_to": self.reply_to,
+            "kind": self.kind.value if self.kind else None,
+            "delivery": self.delivery.value if self.delivery else None,
         }
 
     @classmethod
@@ -265,6 +299,8 @@ class ConversationTurn:
             raise ValueError("contract_version must be a positive integer or null")
         if not isinstance(metadata, dict):
             raise ValueError("metadata must be an object")
+        kind = payload.get("kind")
+        delivery = payload.get("delivery")
         return cls(
             turn_id=_required(payload, "turn_id", str),
             channel_id=_required(payload, "channel_id", str),
@@ -277,6 +313,10 @@ class ConversationTurn:
             contract_version=contract_version,
             created_at=_read_timestamp(payload.get("created_at"), "created_at"),
             metadata=metadata,
+            recipients=tuple(_string_list(payload, "recipients")),
+            reply_to=_optional_string(payload, "reply_to"),
+            kind=MessageKind(kind) if kind is not None else None,
+            delivery=Delivery(delivery) if delivery is not None else None,
         )
 
 

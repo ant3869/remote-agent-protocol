@@ -1,5 +1,6 @@
 """Unified transcript/controls projection over the hub and the live store."""
 
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -8,9 +9,11 @@ from remote_agent_protocol import conversation_projection as projection
 from remote_agent_protocol.conversation_hub.models import (
     AgentChannel,
     ConversationTurn,
+    Delivery,
     MemoryConfidence,
     MemoryScope,
     MemoryStatus,
+    MessageKind,
     ResultKind,
     ScopedMemory,
 )
@@ -517,3 +520,25 @@ async def test_gather_memory_returns_none_for_an_unknown_id(tmp_path):
 
     assert await projection.gather_memory(hub, "memory_missing") is None
     assert await projection.gather_memory(None, "memory_1") is None
+
+
+def test_a_hub_entry_carries_who_a_message_is_for_and_whether_it_arrived():
+    request = replace(
+        turn(
+            turn_id="turn_a",
+            channel_id="agent:codex",
+            speaker_id="ant",
+            speaker_role="user",
+            full_text="Check the login test.",
+        ),
+        recipients=("codex",),
+        kind=MessageKind.REQUEST,
+        delivery=Delivery.REPLIED,
+    )
+
+    (entry,) = projection.unified_history(snapshot(turns=[request]), live([]))
+
+    assert entry["recipients"] == ["codex"]
+    assert entry["kind"] == "request"
+    assert entry["delivery"] == "replied"
+    assert entry["reply_to"] is None

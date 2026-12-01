@@ -11,10 +11,12 @@ from remote_agent_protocol.conversation_hub import migrations
 from remote_agent_protocol.conversation_hub.models import (
     AgentChannel,
     ConversationTurn,
+    Delivery,
     FloorState,
     MemoryConfidence,
     MemoryScope,
     MemoryStatus,
+    MessageKind,
     ResultKind,
     ScopedMemory,
     TaskReference,
@@ -353,3 +355,60 @@ def test_migration_saves_exactly_once(tmp_path, monkeypatch):
     migrations.migrate(store.load(), store=store, agent_ids=AGENT_IDS, now=NOW)
 
     assert len(calls) == 1
+
+
+def test_turns_saved_before_message_fields_get_recipients_from_their_channel(tmp_path):
+    store = _store(tmp_path)
+    asked = ConversationTurn.new(
+        channel_id="agent:openclaw",
+        speaker_id="ant",
+        speaker_role="user",
+        full_text="Check my email",
+        now=NOW,
+    )
+    answered = ConversationTurn.new(
+        channel_id="agent:openclaw",
+        speaker_id="openclaw",
+        speaker_role="agent",
+        full_text="Inbox is clear.",
+        now=NOW,
+        result_kind=ResultKind.SUCCESS,
+    )
+    to_butler = ConversationTurn.new(
+        channel_id="coordinator:butler",
+        speaker_id="ant",
+        speaker_role="user",
+        full_text="Good morning",
+        now=NOW,
+    )
+    current = ConversationTurn.new(
+        channel_id="agent:hermes",
+        speaker_id="ant",
+        speaker_role="user",
+        full_text="Look this up",
+        now=NOW,
+        recipients=("hermes",),
+        kind=MessageKind.REQUEST,
+        delivery=Delivery.QUEUED,
+    )
+    store.save(
+        channels=[],
+        turns=[asked, answered, to_butler, current],
+        memories=[],
+        bindings=[],
+        task_references=[],
+        floor_state=None,
+    )
+
+    migrated = migrations.migrate(store.load(), store=store, agent_ids=AGENT_IDS, now=NOW)
+
+    by_id = {turn.turn_id: turn for turn in migrated.turns}
+    assert by_id[asked.turn_id].recipients == ("openclaw",)
+    assert by_id[answered.turn_id].recipients == ("user",)
+    assert by_id[to_butler.turn_id].recipients == ("butler",)
+    for old in (asked, answered, to_butler):
+        assert by_id[old.turn_id].kind == MessageKind.SEND
+        assert by_id[old.turn_id].delivery == Delivery.REPLIED
+    assert by_id[current.turn_id] == current
+    again = migrations.migrate(store.load(), store=store, agent_ids=AGENT_IDS, now=NOW)
+    assert again.turns == migrated.turns
