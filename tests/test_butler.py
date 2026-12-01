@@ -533,6 +533,7 @@ def butler_session(monkeypatch):
 
     session._butler._toolbox._dispatch = fake_dispatch
     session._butler._toolbox._admit = lambda agent, task: None
+    session._narrator.enable(False)
     return session, dispatched
 
 
@@ -691,6 +692,75 @@ async def _finish_job(session, job_id="job-e1", agent="hermes", status="done", *
     job.secs = 12.0
     await session._announce_agent_job(job)
     return job
+
+
+def _no_model(messages, tools_offered):
+    raise AssertionError("an addressed, self-contained request must not reach the Butler model")
+
+
+@pytest.mark.asyncio
+async def test_an_addressed_request_goes_straight_to_the_agent_in_ants_words(butler_session):
+    session, dispatched = butler_session
+    model = FakeModel(_no_model)
+
+    reply = await _turn(session, model, "Codex, check the Login bug in AuthService.")
+
+    assert dispatched == [("codex", "check the Login bug in AuthService")]
+    assert model.requests == []
+    assert "codex" in reply.lower()
+    assert session._messages[-2]["content"] == "Codex, check the Login bug in AuthService."
+
+
+@pytest.mark.asyncio
+async def test_two_addressed_requests_each_reach_their_own_agent(butler_session):
+    session, dispatched = butler_session
+    model = FakeModel(_no_model)
+
+    await _turn(session, model, "Codex, check the login bug.")
+    await _turn(session, model, "ask hermes to summarize my inbox")
+
+    assert dispatched == [("codex", "check the login bug"), ("hermes", "summarize my inbox")]
+
+
+@pytest.mark.asyncio
+async def test_an_addressed_destructive_request_is_held_and_the_butler_says_so(butler_session):
+    session, dispatched = butler_session
+
+    def model_brain(messages, tools_offered):
+        return Say(tool_results(messages)[-1]["summary"])
+
+    model = FakeModel(model_brain)
+    reply = await _turn(session, model, "Codex, clean up downloads.")
+
+    assert dispatched == []
+    assert session._pending_confirmations
+    assert "confirms" in reply
+    assert tool_results(model.requests[0]["messages"])[-1]["status"] == "needs_confirmation"
+    assert "start_task" not in json.dumps(model.requests[0].get("tools") or [])
+
+
+@pytest.mark.asyncio
+async def test_a_held_request_is_still_explained_when_the_model_is_down(butler_session):
+    session, dispatched = butler_session
+
+    reply = await _turn(session, FakeModel(lambda m, t: Fail()), "Codex, clean up downloads.")
+
+    assert dispatched == []
+    assert len(session._pending_confirmations) == 1
+    assert "confirms" in reply
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("text", ["Codex, do it.", "Have Codex try that.", "Codex, same thing."])
+async def test_an_addressed_request_that_points_back_goes_to_the_butler(butler_session, text):
+    session, dispatched = butler_session
+    model = FakeModel(lambda m, t: Say("Which task do you mean?"))
+
+    reply = await _turn(session, model, text)
+
+    assert len(model.requests) == 1
+    assert dispatched == []
+    assert reply == "Which task do you mean?"
 
 
 @pytest.mark.asyncio

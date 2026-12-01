@@ -1327,11 +1327,22 @@ function renderAgents(s) {
     const control = s.agentControl?.[backend]?.snapshot?.observation;
     const active = agentIsActive(job);
     const detail = active ? (job.action || job.state || job.status) : (control ? `${control.presence} / ${control.health}` : "unknown");
-    const chip = document.createElement("article");
+    const chip = document.createElement("button");
+    chip.type = "button";
+    chip.title = `Address the next message to ${backend}`;
     chip.className = `agent-chip${active ? " active" : ""}`;
     chip.innerHTML = `<strong>${escapeHtml(backend)}</strong><span>${escapeHtml(s.agentMachines[backend] || "local")} / ${escapeHtml(detail)}</span>`;
+    chip.addEventListener("click", () => addressAgent(backend));
     strip.appendChild(chip);
   });
+}
+
+// "@agent " at the start of the draft sends the message straight to that agent.
+function addressAgent(backend) {
+  const input = $("messageInput");
+  input.value = `@${backend} ${input.value.replace(/^@\S+\s*/, "")}`;
+  input.focus();
+  input.setSelectionRange(input.value.length, input.value.length);
 }
 
 function renderAgentEvent(event) {

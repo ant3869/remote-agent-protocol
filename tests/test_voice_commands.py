@@ -117,6 +117,14 @@ class ParseDelegationTests(unittest.TestCase):
     def test_ask_hermes_to(self):
         self.assertEqual(parse("ask hermes to check my emails"), ("hermes", "check my emails"))
 
+    def test_typed_at_address(self):
+        self.assertEqual(parse("@hermes check my emails"), ("hermes", "check my emails"))
+        self.assertEqual(
+            parse("@code puppy add tests to the repo"), ("code-puppy", "add tests to the repo")
+        )
+        self.assertEqual(parse("@code-puppy add tests"), ("code-puppy", "add tests"))
+        self.assertIsNone(parse("@hermes"))
+
     def test_have_hermes_without_to(self):
         self.assertEqual(
             parse("Jess, have hermes summarize the news"),

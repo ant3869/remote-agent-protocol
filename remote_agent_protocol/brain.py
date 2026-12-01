@@ -30,6 +30,7 @@ from remote_agent_protocol import (
     lifecycle_ws,
     llm_endpoint,
     memory,
+    narration,
     ollama_models,
     remote_client,
     voice_commands,
@@ -300,6 +301,9 @@ class BrainSession:
             on_tool=self._emit_butler_tool,
             on_timing=lambda timeline: self._emit({"type": "butler_timing", **timeline}),
         )
+        # Acknowledges work sent straight to an addressed agent, in a fresh line each time.
+        self._narrator = narration.Narrator(persona.name, persona.personality)
+        self._narrator.enable()
 
     async def start(self) -> None:
         """Start background services that do not allocate audio/STT/TTS models."""
@@ -1304,8 +1308,11 @@ class BrainSession:
         announcement = text.startswith(ANNOUNCE_PREFIX)
         self._butler_turn_id = f"butler-turn:{utterance['turn_id']}"
         direct = None if announcement else self._butler_pregate(text)
+        addressed = None if announcement or direct is not None else self._addressed_task(text)
         if announcement:
             stream = self._butler.run(self._butler_event_messages(text), READ_ONLY_TOOLS)
+        elif addressed is not None:
+            stream = self._send_addressed(llm_content or text, *addressed)
         elif direct is None:
             messages = [
                 {"role": "system", "content": self._butler_system_instruction()},
@@ -1409,6 +1416,65 @@ class BrainSession:
             },
             {"role": "tool", "tool_call_id": call_id, "content": json.dumps(event)},
         ]
+
+    def _addressed_task(self, text: str) -> tuple[str, str] | None:
+        """(agent, the task in Ant's own words) when the turn names an agent and stands alone.
+
+        A task that points back ("do it", "same thing") needs the Butler to work
+        out what it refers to, so it returns None and the turn goes to the model.
+        """
+        parsed = voice_commands.parse_delegation(text, cfg.AGENT_BACKENDS, cfg.AGENT_SPOKEN_ALIASES)
+        if parsed is None:
+            return None
+        agent, task = parsed
+        if intent_router._is_anaphoric(task) or _POINTS_BACK_RE.match(task):
+            return None
+        # parse_delegation lowercases; take the same span from what Ant said.
+        original = text.strip()
+        start = original.lower().rfind(task)
+        if start < 0 or len(original.lower()) != len(original):
+            return agent, task
+        return agent, original[start : start + len(task)]
+
+    async def _send_addressed(self, said: str, agent: str, task: str) -> AsyncIterator[str]:
+        """Start an addressed task with no model call.
+
+        A started task gets a narrated acknowledgement. A held, refused or failed
+        one is the Butler's to explain, from the tool's result.
+        """
+        arguments = {"agent": agent, "instructions": task, "subject": " ".join(task.split()[:6])}
+        result = await self._butler_toolbox.call("start_task", arguments)
+        self._emit_butler_tool("start_task", arguments, result)
+        if result.get("status") == "started":
+            moment = narration.Moment(
+                narration.KIND_STARTED, agent=result["agent"], task=arguments["subject"]
+            )
+            yield await self._narrator.line(moment)
+            return
+        call_id = "addressed-start_task"
+        messages = [
+            {"role": "system", "content": self._butler_system_instruction()},
+            *self._butler_history(),
+            {"role": "user", "content": said},
+            {
+                "role": "assistant",
+                "content": None,
+                "tool_calls": [
+                    {
+                        "id": call_id,
+                        "type": "function",
+                        "function": {"name": "start_task", "arguments": json.dumps(arguments)},
+                    }
+                ],
+            },
+            {"role": "tool", "tool_call_id": call_id, "content": json.dumps(result)},
+        ]
+        try:
+            async for delta in self._butler.run(messages, READ_ONLY_TOOLS):
+                yield delta
+        except ButlerUnavailable:
+            # The task is already held or refused; the router path would do it again.
+            yield result.get("summary") or result.get("error") or f"{agent} did not take it."
 
     def _butler_pregate(self, text: str) -> str | None:
         """Replies that must not depend on a model: the time, and a held task's yes/no."""
@@ -1976,6 +2042,9 @@ class BrainSession:
 # Reserved prefix for app-initiated announce turns: the realtime frontend
 # relays them back to the brain, which must summarize rather than route them.
 ANNOUNCE_PREFIX = "[[announce]]"
+
+# An addressed task that only repeats an earlier one ("Codex, same thing again").
+_POINTS_BACK_RE = re.compile(r"^(?:(?:do|try) )?(?:the )?same(?: thing)?(?: again)?$|^again$")
 
 # Opening of a delegation marker. Spotting it early lets streaming stop before
 # any of the marker reaches the speakers.

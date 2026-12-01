@@ -395,12 +395,14 @@ def parse_delegation(
 
     # Direct address is common in speech ("Code Puppy, write the tests"). The
     # comma is deliberate: without it, status chatter such as "Hermes is still
-    # working" would become an accidental command.
-    for alias in sorted(aliases, key=len, reverse=True):
-        prefix = f"{alias},"
-        if not lowered.startswith(prefix):
+    # working" would become an accidental command. "@alias" is the typed form,
+    # where the agent's own id ("@code-puppy") works too.
+    targets = {**{name: name for name in backends}, **aliases}
+    for alias in sorted(targets, key=len, reverse=True):
+        prefix = next((p for p in (f"{alias},", f"@{alias} ") if lowered.startswith(p)), None)
+        if prefix is None:
             continue
-        backend = aliases[alias]
+        backend = targets[alias]
         task = lowered[len(prefix) :].strip(_TRAILING_PUNCTUATION)
         if re.match(r"^(?:are|is|did|have) you\b", task) and re.search(
             r"\b(?:working|done|finished|complete)\b", task
