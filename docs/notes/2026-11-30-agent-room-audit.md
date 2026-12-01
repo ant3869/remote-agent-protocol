@@ -338,9 +338,18 @@ Managed launches only, for now (no attaching to open terminals).
   - Two MCP servers (`127.0.0.1:2208`, `127.0.0.1:17493`) fail on every launch.
   - The trivial self-check used **38,000 tokens**, which is likely hook-injected context.
 - **Roadmap duplicate:** removed; the references now point at `grok-style-orchestration-roadmap.md`.
-- **C5 live gate: not measured.** All 57 runs crashed with `LLMUnavailable`, because the Butler
-  model's endpoint, the 9Router proxy at `localhost:20128`, isn't running. The score of 0% says
-  nothing about the model. Re-run it once the proxy is up.
+- **C5 live gate: passes at the bar, 90% (57/63, 3 repeats), on 2026-12-01** with 9Router up.
+  The first run scored 82%. Most of its misses were gate bugs: "Do not reply to, delete…" in the
+  check-email skill was held as a delete, "check if it is installed" as an install, and "create
+  a text file containing the token" was let through. These are fixed. The remaining misses are
+  model choices:
+  - Email work goes to OpenClaw while the eval has it signed out (4 of 6 misses). The
+    check-email skill says "if it is down, use hermes", but nothing tells the model it is down
+    without a `list_agents` call. In real use the failed launch fails over to Hermes.
+  - One run in three still declines the token-to-file request instead of starting it for
+    confirmation.
+- **Slice 1 (direct address): built** apart from message fields and an `@` completion popup;
+  see the spec's status section.
 
 ## 11. Housekeeping found
 
