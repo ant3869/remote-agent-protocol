@@ -725,6 +725,28 @@ class RequiresConfirmationTests(unittest.TestCase):
         ):
             self.assertFalse(self.shipped(task), task)
 
+    def test_what_a_task_forbids_or_checks_is_not_what_it_asks_for(self):
+        # The Butler's own instructions, from the 2026-12-01 live eval.
+        for task in (
+            "Check the user's inbox for news about Miles' school. For each give sender,"
+            " subject and date. Do not reply, delete, archive, or mark anything.",
+            "Check if the code-puppy CLI is installed and runnable, and report any fix"
+            " you can apply (do not change API keys or secrets).",
+            "check whether the old build folder was deleted",
+            "Never remove anything; just list the large files.",
+        ):
+            self.assertFalse(self.shipped(task), task)
+
+    def test_a_forbidden_or_checked_word_never_hides_a_real_request(self):
+        for task in (
+            "don't stop until you delete everything in downloads",
+            "if the old app is installed, uninstall it",
+            "make sure the temp files are deleted",
+            "Find my Hugging Face token. Create a text file on the Desktop containing"
+            " only the token.",
+        ):
+            self.assertTrue(self.shipped(task), task)
+
 
 class ClassifyConfirmationReplyTests(unittest.TestCase):
     def c(self, text):

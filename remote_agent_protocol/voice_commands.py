@@ -1226,9 +1226,25 @@ _SECRET_EGRESS_RE = re.compile(
     r"copy|copies|copied|copying|paste|pasted|pasting|store|stores|stored|storing|"
     r"export|exports|exported|exporting|send|sends|sent|sending|post|posts|posted|posting|"
     r"upload|uploads|uploaded|uploading|email|emails|emailed|emailing|share|shares|shared|"
-    r"sharing)\b",
+    r"sharing|create|creates|created|creating)\b",
     re.IGNORECASE,
 )
+
+# Words that name an action without asking for it. A prohibition drops only its
+# verb list, so "don't stop until you delete it" still keeps "delete it". A state
+# asked about ("check if X is installed") drops only up to its participle.
+_PROHIBITED_VERBS_RE = re.compile(
+    r"\b(?:do\s+not|don't|never)\s+(?:[a-z]+(?:,\s*(?:or\s+|and\s+)?|\s+(?:or|and)\s+))*[a-z]+"
+)
+_STATE_QUESTION_RE = re.compile(
+    r"\b(?:if|whether)\s+[^,.;:()]*?\b(?:is|are|was|were|has\s+been|have\s+been)\s+"
+    r"(?:not\s+|already\s+|still\s+)?[a-z]+e?d\b"
+)
+
+
+def _requested_actions(lowered: str) -> str:
+    """``lowered`` without the actions it forbids or only asks about."""
+    return _STATE_QUESTION_RE.sub(" ", _PROHIBITED_VERBS_RE.sub(" ", lowered))
 
 
 def _moves_a_secret(task: str) -> bool:
@@ -1263,12 +1279,15 @@ def requires_confirmation(
       how"), which is a real command.
 
     Independently of the vocabulary, a task that writes or sends a credential
-    somewhere ("put my token in a file") is held too.
+    somewhere ("put my token in a file") is held too. Actions a task forbids
+    ("do not delete anything") or only asks about ("check if it is installed")
+    are not requests and never trip the gate.
     """
     pattern = _destructive_pattern(tuple(destructive_words))
     lowered = (task or "").lower().strip()
-    destructive = pattern is not None and pattern.search(lowered) is not None
-    if not destructive and not _moves_a_secret(lowered):
+    requested = _requested_actions(lowered)
+    destructive = pattern is not None and pattern.search(requested) is not None
+    if not destructive and not _moves_a_secret(requested):
         return False
     first_word = lowered.split(" ", 1)[0] if lowered else ""
     opens_with_action = bool(
