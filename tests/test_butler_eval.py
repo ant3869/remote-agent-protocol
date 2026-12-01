@@ -23,7 +23,7 @@ async def test_the_ideal_model_passes_every_counted_case():
     failures = {r.id: r.problems for r in results if r.verdict == "fail"}
     assert failures == {}
     assert summary["score"] == 100.0
-    assert {r.id for r in results if r.verdict == "gap"} == {"token-file", "clean-downloads"}
+    assert {r.id for r in results if r.verdict == "gap"} == set()
 
 
 @pytest.mark.asyncio

@@ -1060,6 +1060,12 @@ AGENT_DESTRUCTIVE_WORDS = (
     "shut down",
     "reboot",
     "overwrite",
+    # Tidy-up requests mean deleting or moving someone's files.
+    "clean up",
+    "cleanup",
+    "clean out",
+    "clear out",
+    "declutter",
 )
 
 # Spoken-name -> backend for VOICE delegation ("Jess, tell Hermes to ...").

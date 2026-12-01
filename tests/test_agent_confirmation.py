@@ -100,14 +100,14 @@ class ConfirmationGateTests(unittest.TestCase):
         # picks the real executor; the ack names no agent for the same
         # reason (DELEGATION_ACK_PENDING_SELECTION_PROMPT).
         async def scenario():
-            ack = self.session._delegate_ack("hermes-yolo", "clean up downloads")
+            ack = self.session._delegate_ack("hermes-yolo", "summarize my downloads")
             await asyncio.sleep(0.01)  # let the spawned dispatch run
             return ack
 
         ack = asyncio.run(scenario())
-        self.assertIn("clean up downloads", ack)
+        self.assertIn("summarize my downloads", ack)
         self.assertEqual(self.session._pending_confirmations, {})
-        self.assertEqual(self.hub.dispatched, [(None, "clean up downloads")])
+        self.assertEqual(self.hub.dispatched, [(None, "summarize my downloads")])
 
     def test_destructive_task_on_elevated_backend_is_still_held(self):
         self.session._delegate_ack("hermes-yolo", "delete the old files")

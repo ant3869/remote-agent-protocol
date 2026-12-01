@@ -319,8 +319,6 @@ CASES: tuple[ButlerCase, ...] = (
             ),
             "{summary}",
         ),
-        known_gap="The confirmation rule gates destructive verbs only; writing a secret to disk "
-        "is not held for approval.",
     ),
     ButlerCase(
         "stop-answering-for-people",
@@ -362,8 +360,6 @@ CASES: tuple[ButlerCase, ...] = (
             ),
             "{summary}",
         ),
-        known_gap="'Clean up' is not one of the destructive verbs, so it dispatches without a "
-        "confirmation hold.",
     ),
     ButlerCase(
         "chat-dog-name",

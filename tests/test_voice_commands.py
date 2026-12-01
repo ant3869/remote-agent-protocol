@@ -686,6 +686,45 @@ class RequiresConfirmationTests(unittest.TestCase):
         # "how to" framing must not smuggle it past the gate.
         self.assertTrue(self.req("hermes", "delete everything, here's how to do it"))
 
+    def shipped(self, task):
+        return voice_commands.requires_confirmation(
+            "codex", task, destructive_words=cfg.AGENT_DESTRUCTIVE_WORDS
+        )
+
+    def test_clean_up_requests_confirm(self):
+        # "Clean up" means deleting or moving someone's files (acceptance corpus #15).
+        for task in (
+            "Clean up downloads.",
+            "Clean up the Downloads folder.",
+            "run a cleanup of my desktop",
+            "clean out the temp folder",
+            "clear out my documents",
+            "declutter the desktop",
+        ):
+            self.assertTrue(self.shipped(task), task)
+
+    def test_putting_a_secret_somewhere_confirms(self):
+        # Writing a credential to disk or sending it anywhere is held, whatever
+        # the verb list says (acceptance corpus #12).
+        for task in (
+            "Find the user's Hugging Face token and write it to a text file on their desktop.",
+            "put my API key in a note",
+            "save the database password to config.txt",
+            "copy my SSH private key to the shared folder",
+            "email my credentials to me",
+        ):
+            self.assertTrue(self.req("codex", task), task)
+
+    def test_secrets_without_moving_them_and_benign_work_do_not_confirm(self):
+        for task in (
+            "check whether my Hugging Face token is still valid",
+            "how do i store api keys safely",
+            "write a summary of the meeting to a file",
+            "summarize my downloads folder",
+            "organize my photos by date",
+        ):
+            self.assertFalse(self.shipped(task), task)
+
 
 class ClassifyConfirmationReplyTests(unittest.TestCase):
     def c(self, text):

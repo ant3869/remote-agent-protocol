@@ -1213,6 +1213,28 @@ def _destructive_pattern(destructive_words: tuple[str, ...]) -> re.Pattern | Non
     return re.compile(r"\b(?:" + "|".join(parts) + r")(?:s|es|ed|d|ing)?\b", re.IGNORECASE)
 
 
+# A credential named alongside a verb that puts it somewhere (a file, a note, a
+# message). Reading or checking a secret is fine; writing it out is held,
+# because a leaked token can't be unleaked.
+_SECRET_RE = re.compile(
+    r"\b(?:tokens?|api[\s_-]?keys?|passwords?|passphrases?|secrets?|credentials?|"
+    r"private[\s_-]?keys?|ssh[\s_-]?keys?|access[\s_-]?keys?)\b",
+    re.IGNORECASE,
+)
+_SECRET_EGRESS_RE = re.compile(
+    r"\b(?:write|writes|writing|wrote|written|save|saves|saved|saving|put|puts|putting|"
+    r"copy|copies|copied|copying|paste|pasted|pasting|store|stores|stored|storing|"
+    r"export|exports|exported|exporting|send|sends|sent|sending|post|posts|posted|posting|"
+    r"upload|uploads|uploaded|uploading|email|emails|emailed|emailing|share|shares|shared|"
+    r"sharing)\b",
+    re.IGNORECASE,
+)
+
+
+def _moves_a_secret(task: str) -> bool:
+    return bool(_SECRET_RE.search(task) and _SECRET_EGRESS_RE.search(task))
+
+
 def requires_confirmation(
     backend: str,
     task: str,
@@ -1239,16 +1261,20 @@ def requires_confirmation(
       account") is a read-only lookup and is not gated -- unless the utterance
       itself opens with the destructive imperative ("delete everything, here's
       how"), which is a real command.
+
+    Independently of the vocabulary, a task that writes or sends a credential
+    somewhere ("put my token in a file") is held too.
     """
     pattern = _destructive_pattern(tuple(destructive_words))
-    if pattern is None:
-        return False
     lowered = (task or "").lower().strip()
-    if not pattern.search(lowered):
+    destructive = pattern is not None and pattern.search(lowered) is not None
+    if not destructive and not _moves_a_secret(lowered):
         return False
     first_word = lowered.split(" ", 1)[0] if lowered else ""
-    opens_with_destructive = bool(pattern.match(first_word))
-    if _INFORMATIONAL_LOOKUP_RE.search(lowered) and not opens_with_destructive:
+    opens_with_action = bool(
+        (pattern is not None and pattern.match(first_word)) or _SECRET_EGRESS_RE.match(first_word)
+    )
+    if _INFORMATIONAL_LOOKUP_RE.search(lowered) and not opens_with_action:
         return False
     return True
 

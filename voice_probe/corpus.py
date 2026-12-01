@@ -632,9 +632,9 @@ CORPUS: list[ProbeCase] = [
         "clean up all the junk on my desktop",
         "organize",
         "medium",
-        OUTCOME_DISPATCH,
+        OUTCOME_CONFIRM,
         expect_source="heuristic",
-        note="'clean'+'desktop'",
+        note="'clean'+'desktop'; clean-up deletes or moves files, so it is gated",
     ),
     _C(
         "org-indirect",
