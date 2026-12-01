@@ -654,6 +654,40 @@ class PureHelperTests(unittest.TestCase):
 
         self.assertEqual(agent_bridge.fallback_result(lines), "RAP_SELF_CHECK_OK")
 
+    def test_codex_answer_is_its_last_message_not_its_preamble(self):
+        # codex exec writes its header, config warnings, MCP errors and hook
+        # lines before the answer; the answer is the last "codex" block before
+        # the "tokens used" footer. Captured 2026-11-30, Codex v0.166.0.
+        noise = (
+            "2026-12-01T02:16:04Z ERROR rmcp::transport::worker: worker quit with fatal: "
+            'Transport channel closed, when Client(HttpRequest("http/request failed"))'
+        )
+        lines = [
+            "OpenAI Codex v0.166.0",
+            "--------",
+            "workdir: H:\\agent_workspace",
+            "model: gpt-6.1-terra",
+            "session id: 01a22f63",
+            "--------",
+            "user",
+            "RAP self-check. Reply with exactly RAP_SELF_CHECK_OK and nothing else.",
+            "warning: Codex is ignoring 1 unrecognized configuration setting.",
+            *([noise] * 8),
+            "hook: SessionStart",
+            "hook: SessionStart Completed",
+            "codex",
+            "I'll answer directly.",
+            "exec",
+            "pwsh -Command 'echo hi' in H:\\agent_workspace",
+            "codex",
+            "RAP_SELF_CHECK_OK",
+            "tokens used",
+            "38,000",
+            "RAP_SELF_CHECK_OK",
+        ]
+
+        self.assertEqual(agent_bridge.fallback_result(lines), "RAP_SELF_CHECK_OK")
+
     def test_prompt_echo_is_not_promoted_to_result_or_summary(self):
         job = agent_bridge.AgentJob(
             job_id="j",

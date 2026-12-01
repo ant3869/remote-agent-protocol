@@ -867,9 +867,24 @@ def _unsafe_public_text(text: str) -> bool:
     )
 
 
+def _codex_final_message(lines: list[str]) -> list[str] | None:
+    """The last ``codex`` block before codex exec's ``tokens used`` footer, if any.
+
+    codex exec writes its header, config warnings, MCP and hook lines ahead of
+    the answer, often more than the result budget, so reading from the top
+    loses the answer itself.
+    """
+    stripped = [line.strip() for line in lines]
+    if "tokens used" not in stripped:
+        return None
+    footer = len(stripped) - 1 - stripped[::-1].index("tokens used")
+    starts = [i for i, line in enumerate(stripped[:footer]) if line == "codex"]
+    return lines[starts[-1] + 1 : footer] if starts else None
+
+
 def fallback_result(lines: list[str], max_chars: int = 1200) -> str:
     """Best-effort answer body when a backend exits without structured result."""
-    safe_lines = _user_facing_output_lines(lines)
+    safe_lines = _user_facing_output_lines(_codex_final_message(lines) or lines)
     preferred: list[str] = []
     for line in safe_lines:
         text = line
