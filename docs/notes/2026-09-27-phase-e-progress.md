@@ -1,7 +1,7 @@
 # Phase E (learned preference and bounded auto-failover): progress log
 
 **Date:** 2026-09-27 · **Branch:** `feat/e-agent-failover`, from `main` @ `207d94e58`
-**Roadmap:** `docs/notes/RAP_GROK_BOT_ORCHESTRATION_ROADMAP.md`
+**Roadmap:** `docs/notes/grok-style-orchestration-roadmap.md`
 **Spec / plan:** `docs/superpowers/specs/2026-09-27-agent-failover-design.md`,
 `docs/superpowers/plans/2026-09-27-agent-failover.md`
 

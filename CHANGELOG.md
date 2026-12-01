@@ -152,6 +152,16 @@ see `docs/CHANGELOG.pipecat.md` and https://github.com/pipecat-ai/pipecat.
 
 ### Fixed
 
+- "Clean up downloads" and "put my token in a file on the desktop" no longer
+  go straight to an agent. Clean-up requests (clean up, clean out, clear out,
+  declutter) now wait for your confirmation like other destructive work, and
+  so does any task that writes or sends a password, token, API key or other
+  credential somewhere. Checking a secret, or asking how to store one, still
+  runs at once.
+- Codex no longer shows as down when it is working. Its self-check reply sat
+  behind its own startup output (config warnings, MCP connection errors, hook
+  lines), and RAP kept only the first part of that output, so the reply never
+  counted. RAP now reads Codex's last message.
 - After a restart, a Butler task from before could be mistaken for new,
   unrelated work, because agent job numbers start over with each run. Asking
   how the old task went reported the new job's state, and cancelling or

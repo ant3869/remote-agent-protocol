@@ -1,6 +1,6 @@
 # Learned preference and bounded auto-failover (roadmap phase E)
 
-**Roadmap:** `docs/notes/RAP_GROK_BOT_ORCHESTRATION_ROADMAP.md`, Phase E
+**Roadmap:** `docs/notes/grok-style-orchestration-roadmap.md`, Phase E
 **Carries out:** `2026-09-20-agent-preference-failover-design.md`, with `start_task` as the
 dispatch point. That design predates the tool-calling Butler, so this document records how
 each of its parts maps onto the Butler. It also records where the mapping differs.
