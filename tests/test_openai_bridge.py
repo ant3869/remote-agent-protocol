@@ -56,9 +56,7 @@ class OpenAIBridgePayloadTests(unittest.TestCase):
                     await asyncio.sleep(0.01)
                 yield "Second sentence."
 
-        runtime = openai_bridge.BrainBridgeRuntime.__new__(
-            openai_bridge.BrainBridgeRuntime
-        )
+        runtime = openai_bridge.BrainBridgeRuntime.__new__(openai_bridge.BrainBridgeRuntime)
         runtime.loop = asyncio.new_event_loop()
         runtime.brain = FakeBrain()
         runtime._thread = threading.Thread(target=runtime._run_loop, daemon=True)
@@ -83,9 +81,7 @@ class OpenAIBridgePayloadTests(unittest.TestCase):
                 return iter(["First sentence.", "Second sentence."])
 
         runtime = FakeRuntime()
-        server = ThreadingHTTPServer(
-            ("127.0.0.1", 0), openai_bridge._handler_class(runtime)
-        )
+        server = ThreadingHTTPServer(("127.0.0.1", 0), openai_bridge._handler_class(runtime))
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
         try:

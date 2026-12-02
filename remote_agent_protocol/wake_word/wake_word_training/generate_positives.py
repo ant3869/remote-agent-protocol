@@ -7,6 +7,7 @@ audio. Outputs 16 kHz mono WAVs into data/positive/.
 Usage:
     python generate_positives.py --phrase "hey nexus" --count 2000
 """
+
 import argparse
 import random
 import subprocess
@@ -60,12 +61,14 @@ def list_voices():
 
 def build_augmenter():
     """Build the pitch/tempo/noise/room chain applied to each clip."""
-    return Compose([
-        PitchShift(min_semitones=-2, max_semitones=2, p=0.7),
-        TimeStretch(min_rate=0.9, max_rate=1.1, p=0.5),
-        AddGaussianSNR(min_snr_db=5, max_snr_db=30, p=0.6),
-        RoomSimulator(p=0.4),
-    ])
+    return Compose(
+        [
+            PitchShift(min_semitones=-2, max_semitones=2, p=0.7),
+            TimeStretch(min_rate=0.9, max_rate=1.1, p=0.5),
+            AddGaussianSNR(min_snr_db=5, max_snr_db=30, p=0.6),
+            RoomSimulator(p=0.4),
+        ]
+    )
 
 
 def synthesize_one(voice_id: str, phrase: str) -> np.ndarray:
@@ -85,8 +88,7 @@ def main():
     """Synthesize and augment positive samples for one wake phrase."""
     ap = argparse.ArgumentParser()
     ap.add_argument("--phrase", required=True, help="Wake phrase to synthesize")
-    ap.add_argument("--count", type=int, default=2000,
-                    help="Total samples to generate")
+    ap.add_argument("--count", type=int, default=2000, help="Total samples to generate")
     ap.add_argument("--seed", type=int, default=42)
     args = ap.parse_args()
 

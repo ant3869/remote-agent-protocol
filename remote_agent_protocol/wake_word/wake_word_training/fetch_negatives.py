@@ -7,6 +7,7 @@ them as 16 kHz mono WAVs into data/negative/. Any clip that happens to
 Usage:
     python fetch_negatives.py --count 50000
 """
+
 import argparse
 import re
 from pathlib import Path
@@ -30,8 +31,11 @@ OUT_DIR = Path(__file__).parent / "data" / "negative"
 def main():
     """Download and resample the negative-clip corpus."""
     ap = argparse.ArgumentParser()
-    ap.add_argument("--phrase", default="hey nexus",
-                    help="Phrase to *exclude* from negatives (so we don't accidentally train against ourselves)")
+    ap.add_argument(
+        "--phrase",
+        default="hey nexus",
+        help="Phrase to *exclude* from negatives (so we don't accidentally train against ourselves)",
+    )
     ap.add_argument("--count", type=int, default=50000)
     ap.add_argument("--dataset", default="mozilla-foundation/common_voice_13_0")
     args = ap.parse_args()
@@ -39,7 +43,9 @@ def main():
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     phrase_re = re.compile(re.escape(args.phrase), re.IGNORECASE)
 
-    print(f"[+] Streaming {args.dataset} (en) — will save {args.count} clips that do NOT contain '{args.phrase}'")
+    print(
+        f"[+] Streaming {args.dataset} (en) — will save {args.count} clips that do NOT contain '{args.phrase}'"
+    )
     ds = load_dataset(args.dataset, "en", split="train", streaming=True)
 
     saved = 0

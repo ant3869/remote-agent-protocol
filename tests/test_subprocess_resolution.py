@@ -55,9 +55,7 @@ class FindShadowExecutableTests(unittest.TestCase):
         self._touch(exe_path)
         path_env = os.pathsep.join([str(self.npm_dir), str(self.local_bin_dir)])
         with mock.patch.object(sr.shutil, "which", return_value=str(cmd_path)):
-            shadow = sr.find_shadow_executable(
-                "openclaw", path_env=path_env, is_windows=True
-            )
+            shadow = sr.find_shadow_executable("openclaw", path_env=path_env, is_windows=True)
         self.assertIsNotNone(shadow)
         self.assertEqual(shadow.resolved, str(cmd_path))
         self.assertEqual(shadow.shadow, str(exe_path))
