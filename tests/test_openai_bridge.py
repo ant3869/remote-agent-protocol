@@ -111,6 +111,57 @@ class OpenAIBridgePayloadTests(unittest.TestCase):
         self.assertIn('"content": "Second sentence."', stream)
         self.assertTrue(stream.endswith("data: [DONE]\n\n"))
 
+    def test_compaction_request_never_reaches_the_brain(self):
+        class FakeRuntime:
+            def complete(self, _text):
+                raise AssertionError("compaction prompt became a brain turn")
+
+            stream = complete
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), openai_bridge._handler_class(FakeRuntime()))
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            body = json.dumps(
+                {
+                    "model": "remote-agent-protocol",
+                    "messages": [
+                        {
+                            "role": "system",
+                            "content": "You are a conversation memory compressor for a voice AI.",
+                        },
+                        # A held task must not read this transcript as "no" or "go for it".
+                        {"role": "user", "content": "User: No, stop.\n\nUser: Yes, go for it."},
+                    ],
+                }
+            ).encode()
+            request = urllib.request.Request(
+                f"http://127.0.0.1:{server.server_address[1]}/v1/chat/completions",
+                data=body,
+                headers={
+                    "Authorization": f"Bearer {cfg.S2S_BRIDGE_API_KEY}",
+                    "Content-Type": "application/json",
+                },
+            )
+            reply = json.loads(urllib.request.urlopen(request, timeout=2).read())
+        finally:
+            server.shutdown()
+            server.server_close()
+
+        summary = json.loads(reply["choices"][0]["message"]["content"])
+        self.assertTrue(summary["user_summary"])
+        self.assertTrue(summary["assistant_summary"])
+
+    def test_ordinary_turn_is_not_a_compaction_request(self):
+        payload = {
+            "messages": [
+                {"role": "system", "content": "You are Jeeves."},
+                {"role": "user", "content": "Summarize the following conversation."},
+            ]
+        }
+
+        self.assertFalse(openai_bridge.is_compaction_request(payload))
+
     def test_headless_stream_handler_disables_nagle(self):
         handler = openai_bridge._handler_class(object())
 

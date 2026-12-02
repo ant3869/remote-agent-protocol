@@ -84,6 +84,12 @@ def serve(stdin: BinaryIO, stdout: BinaryIO, url: str, token: str) -> None:
 def main() -> int:
     """Entry point for ``python -m remote_agent_protocol.room_shim``."""
     url = os.environ.get("RAP_ROOM_URL", "")
+    if not url or url.startswith("$"):
+        # A job RAP gave no room env: serve keyless on the fixed port rather than
+        # fail to start, which the harness reports into the job's output.
+        from remote_agent_protocol.room import _gateway_url
+
+        url = _gateway_url()
     if not url.startswith("http://127.0.0.1:"):
         print("room_shim: RAP_ROOM_URL must be the loopback room endpoint", file=sys.stderr)
         return 2

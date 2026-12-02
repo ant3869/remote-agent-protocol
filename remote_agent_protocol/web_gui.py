@@ -2520,6 +2520,13 @@ class WebVoiceApp:
                         )
                         return
                     payload = self._read_json()
+                    if openai_bridge.is_compaction_request(payload):
+                        self._send_json(
+                            openai_bridge._chat_completion(
+                                openai_bridge.COMPACTION_REPLY, cfg.S2S_BRIDGE_MODEL
+                            )
+                        )
+                        return
                     text = openai_bridge._latest_user_text(payload)
                     if not text:
                         self._send_json(

@@ -42,6 +42,14 @@ class ParseConsultTests(unittest.TestCase):
 
         self.assertIsNone(agent_bridge.parse_consult_line(echoed))
 
+    def test_the_current_protocol_text_echoed_back_asks_nothing(self):
+        """Codex echoes its prompt; every line of the live contract must parse to None."""
+        contract = agent_bridge.consult_protocol(["hermes"], "C:/consult", budget=1)
+
+        for line in contract.splitlines():
+            with self.subTest(line=line):
+                self.assertIsNone(agent_bridge.parse_consult_line(line))
+
     def test_malformed_or_incomplete_requests_are_ignored(self):
         for line in (
             "@@JESS_CONSULT not json at all",

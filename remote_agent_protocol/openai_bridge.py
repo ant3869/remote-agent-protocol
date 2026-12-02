@@ -145,6 +145,9 @@ def _handler_class(runtime: BrainBridgeRuntime):
                 return
             try:
                 payload = self._read_json()
+                if is_compaction_request(payload):
+                    self._json(_chat_completion(COMPACTION_REPLY, cfg.S2S_BRIDGE_MODEL))
+                    return
                 user_text = _latest_user_text(payload)
                 if not user_text:
                     self._json(
@@ -213,6 +216,29 @@ def _handler_class(runtime: BrainBridgeRuntime):
             self.wfile.flush()
 
     return Handler
+
+
+# The s2s frontend summarizes its own chat buffer through this same endpoint. RAP keeps
+# the real history, so the request is answered here: sent to the brain, the transcript
+# became a user turn whose "no"/"go for it" resolved held confirmations.
+_COMPACTION_MARKER = "conversation memory compressor"
+COMPACTION_REPLY = json.dumps(
+    {
+        "user_summary": "The user's earlier turns are kept by Remote Agent Protocol.",
+        "assistant_summary": "The assistant's earlier turns are kept by Remote Agent Protocol.",
+    }
+)
+
+
+def is_compaction_request(payload: dict) -> bool:
+    """Whether ``payload`` is the voice frontend's history-compaction call, not a turn."""
+    messages = payload.get("messages") or []
+    return isinstance(messages, list) and any(
+        isinstance(message, dict)
+        and message.get("role") == "system"
+        and _COMPACTION_MARKER in str(message.get("content") or "")
+        for message in messages
+    )
 
 
 def _latest_user_text(payload: dict) -> str:

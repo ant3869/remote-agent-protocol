@@ -617,12 +617,13 @@ def _failure_tail(lines: list[str]) -> str:
 
 
 _CONSULT_MARKER = "@@JESS_CONSULT"
+_CONSULT_PLACEHOLDERS = ("the agent's name", "the real question")
 _CONSULT_PROTOCOL = """
 If another agent on this machine would know something you need, you may ask ONE
 of them one question. Print a single line shaped like this, with the agent name
 and your real question substituted in place of the two placeholders -- never
 print the placeholders themselves:
-{marker} {{"id":"q1","agent":"the agent's name","question":"the real question"}}
+{marker} {{"id":"q1","agent":"{agent_placeholder}","question":"{question_placeholder}"}}
 Then read the file named after your id, with a .json suffix, in this folder:
 {folder}
 Check it every few seconds until it appears. It always appears -- on refusal
@@ -654,6 +655,8 @@ def consult_protocol(peers: list[str], folder: str, *, budget: int, tries: int =
         peers=", ".join(sorted(peers)),
         budget=budget,
         tries=tries,
+        agent_placeholder=_CONSULT_PLACEHOLDERS[0],
+        question_placeholder=_CONSULT_PLACEHOLDERS[1],
     )
 
 
@@ -680,9 +683,12 @@ def parse_consult_line(line: str) -> dict | None:
     question = " ".join(str(raw.get("question") or "").split())
     if not consult_id or not agent or not question:
         return None
-    # The placeholders from the example, still in angle brackets: an echo of
-    # the contract, not a question.
-    if any(value.startswith("<") and value.endswith(">") for value in (agent, question)):
+    # The example's placeholders (current wording or the older angle brackets):
+    # an echo of the contract, not a question.
+    if any(
+        value in _CONSULT_PLACEHOLDERS or (value.startswith("<") and value.endswith(">"))
+        for value in (agent, question)
+    ):
         return None
     return {"id": consult_id, "agent": agent, "question": question[:600]}
 

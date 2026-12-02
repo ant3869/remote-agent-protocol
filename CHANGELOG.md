@@ -10,6 +10,22 @@ see `docs/CHANGELOG.pipecat.md` and https://github.com/pipecat-ai/pipecat.
 
 ## [Unreleased]
 
+## [1.18.1] - 2026-12-02
+
+### Fixed
+
+- The voice frontend's history compaction no longer reaches the assistant as
+  something you said. In brain mode it went through the same chat endpoint, so
+  every compaction became a turn holding the whole transcript: a "no" in it
+  quietly declined a task waiting for your go-ahead (you heard "Okay, I won't
+  run it." and then got asked to confirm again), and the transcripts piled up
+  in remembered history. RAP now answers that request itself.
+- Codex no longer trips a refused consult at the start of every job by echoing
+  the consult instructions' own example line back.
+- Code Puppy no longer reports "MCP server 'rap_room' didn't start" in its
+  results: the room relay starts without room settings and serves the fixed
+  port.
+
 ## [1.18.0] - 2026-12-02
 
 ### Added

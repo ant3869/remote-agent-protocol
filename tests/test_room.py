@@ -223,6 +223,20 @@ def test_shim_refuses_a_non_loopback_url(monkeypatch):
     assert room_shim.main() == 2
 
 
+def test_shim_with_an_unexpanded_url_serves_keyless_on_the_fixed_port(monkeypatch):
+    """A job RAP didn't give room env (any job before the bridge wires it) still
+    starts the shim; otherwise Code Puppy prints a startup failure into the result."""
+    monkeypatch.setenv("RAP_ROOM_URL", "${RAP_ROOM_URL}")
+    monkeypatch.setenv("RAP_ROOM_TOKEN", "${RAP_ROOM_TOKEN}")
+    served = {}
+    monkeypatch.setattr(
+        room_shim, "serve", lambda _i, _o, url, token: served.update(url=url, token=token)
+    )
+
+    assert room_shim.main() == 0
+    assert served == {"url": room._gateway_url(), "token": ""}
+
+
 def test_install_commands_store_env_references_not_values(monkeypatch):
     monkeypatch.setenv("RAP_ROOM_TOKEN", "secret-value")
     for harness in room.HARNESSES:

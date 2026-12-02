@@ -7,7 +7,7 @@ handoff (`2026-12-01-agent-room-handoff.md`) still holds for Slice 1 and the gen
 
 ## Where things stand
 
-- **Branch:** `feat/room-mcp-spec`, released as **1.18.0** (pushed; open a PR to `main`).
+- **Branch:** `feat/room-mcp-spec`, released as **1.18.0**, session fixes as **1.18.1** (pushed; open a PR to `main`).
 - **Done (build step 1):** `remote_agent_protocol/room.py` (loopback MCP server, `--serve`
   test instance, `--install`/`--uninstall` per harness), `room_shim.py` (stdio relay),
   `config.RAP_ROOM_PORT` (default 8791), `tests/test_room.py` (25 tests).
@@ -72,6 +72,42 @@ can't run while the gateway owns the state. Once jax runs, probe it the way Herm
 `python -m remote_agent_protocol.room --serve` (prints `RAP_ROOM_TOKEN`), then ask the agent to
 call `room_members` with that value as `room_key`; the expected answer is "The room is not
 accepting tool calls yet."
+
+## Live session review (2026-12-02, 00:41–01:20, brain mode)
+
+A 40-minute spoken session with 20 jobs across five harnesses, no crash. What held up:
+cross-agent relay (Codex wrote a spec, Code Puppy and Claude Code drew it), self-repair
+(Code Puppy's missing pywinauto was diagnosed and installed by Codex), honest failure
+reports (missing dependency, timeout with nothing saved), chat and jokes answered without
+delegating, liveness answered locally, async announcements landing between turns.
+
+Fixed after review (see CHANGELOG "Unreleased"):
+
+- **s2s compaction became user turns.** From ~30 turns in, the frontend's compactor
+  posted its "Summarize the following conversation" prompt to RAP's
+  `/v1/chat/completions`; the transcript's "no" denied the held shutdown task twice
+  (t21, t22). `openai_bridge.is_compaction_request` now answers it locally in both
+  endpoints. Six such turns were stripped from `data/jess_memory.json` (backup
+  `jess_memory.json.pre-compaction-cleanup.bak`); `data/conversations.json` still
+  holds four.
+- **Codex's echoed prompt** read as a consult to "the agent's name" on jobs 8, 12, 17.
+- **Code Puppy's rap_room entry** failed to start on every job (no `RAP_ROOM_URL` until
+  step 2), printing a startup error into job-14's result.
+
+Still open from that session:
+
+- **Claude Code `-p` prints nothing until it finishes**, so the 300 s inactivity timer
+  is really a total timer: job-19 (detailed art) was killed at 5:00; the retry finished
+  in 3:14. Fix by streaming (`--output-format stream-json --verbose` plus parsing the
+  result event) rather than raising `AGENT_JOB_TIMEOUT_SECS`.
+- **Codex self-check hung 5 min** at startup (job-2, 00:41–00:46).
+- **OpenClaw self-check fails**: session `agent:jax:rap-self-check` is archived. Restore
+  it on the OpenClaw side.
+- **"Yes" approved the wrong held task once**: after "All right, do it" for the Paint
+  retry, "Yes" started job-9 as an install check. Check what instructions the Butler
+  held for that confirmation before changing `_butler_pregate`.
+- **Code Puppy's model is unknown to RAP** ("what model is Code Puppy using?" needed a
+  job); the roster lists a model for Codex only.
 
 ## Gotchas found this session
 
