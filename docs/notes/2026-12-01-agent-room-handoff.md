@@ -6,9 +6,13 @@ progress) and `AGENTS.md` (repo rules).
 
 ## Where things stand
 
-- **Branch:** `fix/step0-gate-and-housekeeping`, pushed to `origin`. Released as **1.17.0**. Not
-  merged. Local `main` was fast-forwarded to `feat/e-agent-failover` earlier; its 11 extra commits
-  are in this branch too and have not been pushed to `origin/main`.
+- **Branch:** everything is on `main` (PR #2, released as **1.17.0**). `main` is the only branch;
+  start new work on a fresh branch from it. Pre-restructure history (before the 2026-07-22 history
+  restart) and an old stash live on as `archive/*` tags on `origin`. CI is green: dependency
+  install, ruff, Pyright, the Python-version matrix and the Linux test run all pass.
+- **Upstream Pipecat:** this repo shares no git history with `upstream/main` since the
+  restructure, so `src/pipecat` can't be updated with a plain merge. Updating the vendored copy
+  needs its own plan.
 - **Done:** Step 0 (confirmation-gate fixes, Codex last-message parsing, roadmap references) and
   Slice 1:
   - Direct address: "Codex, …", "ask Hermes to …", or typed `@codex …` goes straight to
@@ -56,6 +60,8 @@ test, because both are elevated today and are kept from peer text.
 - **Tests:** never run bare `pytest`; `tests/` includes the vendored Pipecat suite. Scope runs, for
   example `.venv\Scripts\python -m pytest tests\test_butler.py tests\test_agent_conversation_hub.py`.
   JS: `node --test tests/js/*.test.mjs` (the directory form fails).
+- **CI runs on Linux.** A test of Windows-only code must pin `sys.platform` to `win32` and fake
+  `ctypes.windll` with `create=True` (see `tests/test_process_guard.py`), or it fails in CI only.
 - **Butler tests** turn off the narrator (`session._narrator.enable(False)`); a new fixture that
   builds a `BrainSession` needs the same, or acknowledgements wait on a narration model.
 - **Confirmation gate:** `requires_confirmation` matches requested actions only.
