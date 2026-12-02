@@ -1,6 +1,7 @@
 ---
 name: voice-session-forensics
 description: Diagnose a real spoken session from its logs -- find where the user got frustrated, what they asked, what the app actually did, and which layer caused the gap. Use when told "it's not working like I envisioned", "check the logs from my last conversation", "it cut me off", "it keeps delegating everything", or any complaint about a live voice session rather than a specific crash.
+model: sonnet
 ---
 
 # Voice session forensics
@@ -10,7 +11,7 @@ one into a specific defect, in a specific file, with the log line that proves it
 
 The user's own words in the transcript are the bug report. Quote them.
 
-## Read these five, in this order
+## Sources: open only what the current question needs
 
 | Source | Answers |
 | --- | --- |
@@ -20,9 +21,11 @@ The user's own words in the transcript are the bug report. Quote them.
 | `data/jess_agent_history.json` | What each job was asked and what it returned |
 | `data/orchestration_telemetry.jsonl` | Per-turn risk factors and route |
 
-Check freshness first (`ls -la --time-style=...`) and confirm the session postdates
-whatever you last changed -- logs are truncated per run, so a restart erases the
-previous run's evidence. Aggregate with a script; never paste raw logs into context.
+Check freshness first and confirm the session postdates whatever you last changed --
+logs are truncated per run. Then run ONE script that cuts the last session's window
+out of the client log (USER/ASSISTANT/TURN TIMING lines only) and prints it. Open the
+other four sources only when a question below points at them, and only for the turn
+ids involved. Never paste raw logs into context.
 
 Windows note: these logs are UTF-8 with box-drawing separators. Use
 `PYTHONIOENCODING=utf-8` and split `data/jess_runtime.log` on `"│"`, not `|`.
@@ -31,6 +34,8 @@ Windows note: these logs are UTF-8 with box-drawing separators. Use
 
 Work outward from the microphone. Each layer's output is the next layer's input, so
 a defect upstream masquerades as a defect downstream.
+Stop at the first layer that explains the complaint: once the cause is upstream, the
+layers after it are only symptoms, so don't investigate them.
 
 1. **Did it hear the whole sentence?** In the server log, every `Speech soft-ended`
    line carries `segment=` and `active=`. `segment - active` is the silence that
@@ -109,8 +114,10 @@ async def main():
 asyncio.run(main())"
 ```
 
-Then: focused tests, `python -m voice_probe run --classifier stub` (the 131-case
-routing corpus), and the full sweep from `docs/notes/orchestration-handoff.md`.
+Then run only the tests for the files you changed. Add
+`python -m voice_probe run --classifier stub` only when `intent_router.py` or
+`voice_commands.py` changed. Run the full sweep from
+`docs/notes/orchestration-handoff.md` only when the user asks for it.
 
 ## Report it as their complaint, answered
 
