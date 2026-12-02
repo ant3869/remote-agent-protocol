@@ -852,6 +852,7 @@ def test_a_frontend_left_by_an_earlier_run_is_stopped_before_starting_a_new_one(
     ready = tmp_path / "s2s_client.ready"
     ready.write_text(json.dumps({"pid": 4242, "ready": True}), encoding="utf-8")
     killed: list[list[str]] = []
+    monkeypatch.setattr(voice_stack.sys, "platform", "win32")
     monkeypatch.setattr(voice_stack, "process_is_running", lambda pid: pid == 4242)
     monkeypatch.setattr(
         voice_stack.subprocess, "run", lambda args, **kw: killed.append(args) or None
