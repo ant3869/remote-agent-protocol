@@ -687,11 +687,6 @@ class VoiceSession:
         """Set Voicebox personas to preload once the asyncio loop starts."""
         self._warmup_personas = personas
 
-    def warm_voicebox_persona(self, persona: Persona) -> None:
-        """Preload Voicebox profile/model in the background if this persona uses it."""
-        if cfg.VOICEBOX_WARMUP_ENABLED:
-            self._schedule(self._warm_voicebox_persona(persona))
-
     def restart_conversation(self) -> None:
         """Wipe the current chat and have her re-introduce herself, fresh."""
         self._schedule(self._do_restart())

@@ -39,7 +39,6 @@ from remote_agent_protocol import (
     agent_status_reporting as agent_status,
 )
 from remote_agent_protocol import config as cfg
-from remote_agent_protocol import personas as persona_catalog
 from remote_agent_protocol.butler import (
     BUILTIN_SKILLS_DIR,
     READ_ONLY_TOOLS,
@@ -2098,8 +2097,3 @@ def _split_sentences(text: str) -> tuple[str, str]:
     if match is None:
         return "", text
     return text[: match.end()], text[match.end() :]
-
-
-def default_brain_session(on_event=None) -> BrainSession:
-    """Create the default persona brain session."""
-    return BrainSession(persona_catalog.DEFAULT_PERSONA, on_event=on_event)

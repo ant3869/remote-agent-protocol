@@ -62,14 +62,6 @@ def is_valid(voice: str) -> bool:
     return voice in ALL_VOICES
 
 
-def group_of(voice: str) -> str | None:
-    """Return the display group a voice belongs to, or None if unknown."""
-    for group, voices in VOICE_GROUPS.items():
-        if voice in voices:
-            return group
-    return None
-
-
 def labelled() -> list[tuple[str, str]]:
     """Flat [(label, voice_id), ...] for a grouped dropdown.
 
