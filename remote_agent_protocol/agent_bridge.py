@@ -34,7 +34,7 @@ import shutil
 import sys
 import tempfile
 import time
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -1244,7 +1244,7 @@ class AgentBridge:
         self,
         backends: dict[str, list[str]],
         on_event: Callable[[dict], None],
-        on_finished: Callable[[AgentJob], "asyncio.Future | None"] | None = None,
+        on_finished: Callable[[AgentJob], Awaitable[object]] | None = None,
         machines: dict[str, str] | None = None,
         *,
         timeout_secs: float = 0.0,
