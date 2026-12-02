@@ -177,6 +177,7 @@ def test_spawn_removes_a_stale_ready_file(monkeypatch, tmp_path):
 
     monkeypatch.setattr(voice_stack.subprocess, "Popen", popen)
 
+    monkeypatch.setattr(voice_stack, "REPO_ROOT", tmp_path)  # keep the real logs/ intact
     voice_stack._spawn(stage, {})
 
     assert observed == [False]
@@ -897,6 +898,7 @@ def test_a_server_left_by_an_earlier_run_is_stopped_and_this_one_recorded(monkey
     )
     monkeypatch.setattr(voice_stack.subprocess, "Popen", lambda *a, **k: _LaunchedProcess())
 
+    monkeypatch.setattr(voice_stack, "REPO_ROOT", tmp_path)  # keep the real logs/ intact
     voice_stack._spawn(stage, {})
 
     assert killed and "4242" in killed[0] and "/T" in killed[0]
@@ -913,6 +915,7 @@ def test_a_recorded_pid_now_owned_by_another_program_is_left_alone(monkeypatch, 
     )
     monkeypatch.setattr(voice_stack.subprocess, "Popen", lambda *a, **k: _LaunchedProcess())
 
+    monkeypatch.setattr(voice_stack, "REPO_ROOT", tmp_path)  # keep the real logs/ intact
     voice_stack._spawn(stage, {})
 
 
