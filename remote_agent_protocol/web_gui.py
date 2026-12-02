@@ -938,6 +938,7 @@ class WebVoiceApp:
         return {
             "appName": cfg.APP_NAME,
             "appVersion": __version__,
+            "agentRoom": f"On, port {cfg.RAP_ROOM_PORT}" if cfg.RAP_ROOM_ENABLED else "Off",
             "conversationEpoch": self._conversation.epoch,
             "subtitle": "Premium local AI control center",
             "mode": cfg.RAP_MODE,

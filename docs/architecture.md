@@ -634,7 +634,22 @@ job's voice switch with another's speech; a completion answer longer than
 `AGENT_RESULT_SPEAK_MAX_CHARS` is trimmed with a spoken pointer to the full
 answer (still staged into the LLM context). `AGENT_ANNOUNCE_START` gates
 spoken job-start narration, which only fires when the starting job is the
-sole active one.
+sole active one. In brain mode the speech-to-speech frontend does the
+speaking: `brain_adapter._publish_announcement` adds the agent's voice to
+the queued announcement, the frontend sends it as that one response's
+voice, and the Butler words the result as the agent itself ("Hermes here").
+
+The agent room (`RAP_ROOM_ENABLED`, off by default) is the structured
+successor to the consult markers: a loopback MCP server (`room.py`) the
+bridge starts with the first local job. Each launch gets a room key that
+identifies its job, so the sender, chain depth and chain members always come
+from the job, never from tool arguments. `room_tools.RoomTools` answers the
+calls and keeps messages as turns in the conversation hub's own `room`
+channel, apart from the agents' channels, so peer text never enters Ant's
+conversation context. `room_send` applies the same kind of structural limits
+as consults, with their own settings (`AGENT_DELEGATE_MAX_DEPTH`,
+`AGENT_DELEGATE_BUDGET`). Design and build order:
+`docs/superpowers/specs/2026-12-01-room-mcp-server-design.md`.
 
 In brain mode, a turn that already dispatched deterministically -- a routed
 delegation, or an approved/denied confirmation -- marks itself a control turn

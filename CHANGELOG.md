@@ -10,8 +10,16 @@ see `docs/CHANGELOG.pipecat.md` and https://github.com/pipecat-ai/pipecat.
 
 ## [Unreleased]
 
+## [1.19.0] - 2026-12-02
+
 ### Added
 
+- In brain mode, a finished agent job is now spoken in that agent's own voice
+  (`HARNESS_VOICES`), worded as the agent reporting its own work ("Hermes
+  here, ..."), as full mode already did. Requires the matching
+  speech-to-speech frontend, which speaks an announcement in the voice it
+  carries for that one response and then returns to the persona's voice.
+- Settings > Current state shows whether the agent room is on, and its port.
 - With `RAP_ROOM_ENABLED=true`, the agent room's server starts with the first
   agent job and each local job gets its own room key, revoked when the job
   ends. Claude Code and Codex are pointed at the room per launch, Code Puppy

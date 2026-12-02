@@ -498,10 +498,19 @@ class BrainSessionAdapter:
         # so the relay has to say what it is about before saying how it went.
         task = str(event.get("task") or "").strip()
         about = f" The job was: {task}." if task else ""
+        # An agent with its own voice speaks its news itself, so the words are its own too.
+        name = agent.rsplit(":", 1)[-1]  # voices are per backend, not per machine
+        voice = cfg.HARNESS_VOICES.get(name)
+        teller = (
+            f'Speak as {name} reporting its own job, starting with "{name} here", in one or '
+            "two sentences"
+            if voice
+            else "Give the user a one-or-two sentence spoken summary"
+        )
         text = (
             f"{ANNOUNCE_PREFIX} [Agent job update: {agent} {status}.{about} "
             f"Outcome: {outcome or 'no details were reported'}. "
-            "Give the user a one-or-two sentence spoken summary, naming what the "
+            f"{teller}, naming what the "
             "job was about so they can tell which request it answers. Preserve the reported "
             "failure cause; do not invent a diagnosis or treat missing output as success. "
             "Include a requested file path, location, or concrete finding when the result "
@@ -516,11 +525,8 @@ class BrainSessionAdapter:
         while len(self._brain._announcement_sources) > 120:
             self._brain._announcement_sources.pop(next(iter(self._brain._announcement_sources)))
         text = text.replace(ANNOUNCE_PREFIX, f"{ANNOUNCE_PREFIX} [id={ident}]", 1)
-        self._queue_announcement(
-            ident,
-            text,
-            {"source_agent": agent, "job_id": event.get("job_id"), "relation": "summary"},
-        )
+        fields = {"source_agent": agent, "job_id": event.get("job_id"), "relation": "summary"}
+        self._queue_announcement(ident, text, {**fields, "voice": voice} if voice else fields)
 
     def _queue_announcement(self, ident: str, text: str, fields: dict) -> None:
         """Queue one announcement for the realtime frontend to voice as a turn."""

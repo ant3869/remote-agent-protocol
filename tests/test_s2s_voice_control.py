@@ -133,6 +133,23 @@ def test_a_failed_agent_job_is_still_announced(monkeypatch, tmp_path):
     assert "failed" in data["text"]
 
 
+def test_an_agent_with_its_own_voice_speaks_its_news_itself(monkeypatch, tmp_path):
+    announce = tmp_path / "s2s_announce.json"
+    monkeypatch.setattr(cfg, "S2S_ANNOUNCE_FILE", str(announce))
+    monkeypatch.setattr(cfg, "S2S_VOICE_FILE", str(tmp_path / "voice.txt"))
+    monkeypatch.setattr(cfg, "HARNESS_VOICES", {"hermes": "am_liam"})
+    adapter = BrainSessionAdapter(PERSONAS[0])
+
+    for agent, job_id in (("laptop:hermes", "job-1"), ("codex", "job-2")):
+        adapter._observe_event(
+            {"type": "agent_job_summary", "agent": agent, "job_id": job_id, "status": "done"}
+        )
+
+    voiced, plain = _queued_announcements(announce)
+    assert voiced["voice"] == "am_liam" and '"hermes here"' in voiced["text"]
+    assert "voice" not in plain and ' here"' not in plain["text"]
+
+
 def test_multiple_finished_jobs_queue_without_overwriting_results(monkeypatch, tmp_path):
     announce = tmp_path / "s2s_announce.json"
     monkeypatch.setattr(cfg, "S2S_ANNOUNCE_FILE", str(announce))

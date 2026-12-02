@@ -764,6 +764,25 @@ async def test_an_addressed_request_that_points_back_goes_to_the_butler(butler_s
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("voices, speaks_as", [({"hermes": "am_liam"}, True), ({}, False)])
+async def test_an_agent_with_its_own_voice_reports_in_its_own_words(
+    butler_session, monkeypatch, voices, speaks_as
+):
+    session, _ = butler_session
+    monkeypatch.setattr(cfg, "HARNESS_VOICES", voices)
+    await _finish_job(session, result="Two events.")
+    seen: dict = {}
+
+    def model_brain(messages, tools_offered):
+        seen["system"] = messages[0]["content"]
+        return Say("Hermes here: two events.")
+
+    await _turn(session, FakeModel(model_brain), "[[announce]] [id=job-e1:done] [Agent job update]")
+
+    assert ('"hermes here"' in seen["system"]) is speaks_as
+
+
+@pytest.mark.asyncio
 async def test_a_finished_job_reaches_the_butler_as_a_tool_result(butler_session):
     session, dispatched = butler_session
     await _finish_job(session, result="Two events: a bake sale Oct 3 and picture day Oct 9.")

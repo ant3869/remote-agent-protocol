@@ -200,6 +200,17 @@ async def test_calls_per_job_are_capped(room, monkeypatch):
     assert "too many" in await tools("job-1", "room_read", {})
 
 
+@pytest.mark.asyncio
+async def test_bookkeeping_for_jobs_the_bridge_dropped_is_released(room):
+    tools, bridge, _ = room
+    await tools("job-1", "room_send", _send("code-puppy", "hi"))
+    bridge.add("job-2", "codex")
+    del bridge.jobs["job-1"], bridge.jobs["job-child-1"]  # the bridge trimmed both
+    await tools("job-2", "room_read", {})
+    assert set(tools._calls) == {"job-2"} and not tools._sent and not tools._roots
+    assert not tools._chain_tasks
+
+
 # --- end to end: a real job reports through the room --------------------------
 
 _PYTHON = __import__("pathlib").Path(sys.executable).stem.lower()

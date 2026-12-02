@@ -1053,6 +1053,7 @@ function renderStatus() {
   $("settingsModel").textContent = s.model || "--";
   $("settingsAgent").textContent = s.toolUser;
   $("settingsVersion").textContent = s.appVersion || "--";
+  $("settingsAgentRoom").textContent = s.agentRoom || "--";
   $("settingsMode").textContent = labelMode(s.voiceMode);
   state.wake = state.wake || s.wake;
   renderWakeStatus();

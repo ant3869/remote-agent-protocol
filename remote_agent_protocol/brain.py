@@ -1389,11 +1389,21 @@ class BrainSession:
         ident = _announce_id(text) or ""
         event = self._agent_events.pop(ident, {})
         call_id = f"event-{ident.replace(':', '-')}"
+        name = str(event.get("agent") or "").rsplit(":", 1)[-1]
+        # brain_adapter has the frontend speak this in the agent's own voice.
+        teller = (
+            f" This reply is spoken in {name}'s own voice: speak as {name}, starting with"
+            f' "{name} here", and tell the user'
+            if name and cfg.HARNESS_VOICES.get(name)
+            else " Tell the user"
+        )
         return [
             {
                 "role": "system",
                 "content": self._butler_system_instruction()
-                + " An agent just reported back. Tell the user in one or two sentences"
+                + " An agent just reported back."
+                + teller
+                + " in one or two sentences"
                 " which request it answers and what came of it, with any concrete finding,"
                 " file path, or failure cause from the result. Do not start or retry work"
                 " from this update.",

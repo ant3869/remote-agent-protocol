@@ -97,6 +97,7 @@ class RoomTools:
 
     async def __call__(self, job_id: str, tool: str, arguments: dict[str, Any]) -> str:
         """Run one tool call for ``job_id``; refusals come back as text."""
+        self._forget_ended_jobs()
         job = self._bridge.get(job_id)
         if job is None:
             return "Refused: this task is no longer known."
@@ -180,6 +181,17 @@ class RoomTools:
         return "Reported."
 
     # -- helpers --------------------------------------------------------------
+
+    def _forget_ended_jobs(self) -> None:
+        """Drop bookkeeping for jobs the bridge no longer keeps; job ids never repeat."""
+        known = self._bridge.get
+        self._calls = Counter({j: n for j, n in self._calls.items() if known(j)})
+        self._sent = {key: text for key, text in self._sent.items() if known(key[0])}
+        self._roots = {j: root for j, root in self._roots.items() if known(j)}
+        live_roots = set(self._roots.values())
+        self._chain_tasks = Counter(
+            {r: n for r, n in self._chain_tasks.items() if known(r) or r in live_roots}
+        )
 
     async def _deliver(
         self, job: AgentJob, to: str, kind: MessageKind, raw_text: str, client_id: str
