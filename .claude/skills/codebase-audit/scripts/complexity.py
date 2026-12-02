@@ -66,6 +66,7 @@ def _walk_defs(node: ast.AST, prefix: str = ""):
 
 
 def main(path: str, qualnames: list[str] | None = None) -> None:
+    """Print each function's cyclomatic complexity in PATH, largest first."""
     src = open(path, encoding="utf-8").read()
     tree = ast.parse(src, filename=path)
     results = sorted(_walk_defs(tree), key=lambda r: -r[4])

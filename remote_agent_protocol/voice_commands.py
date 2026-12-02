@@ -395,12 +395,14 @@ def parse_delegation(
 
     # Direct address is common in speech ("Code Puppy, write the tests"). The
     # comma is deliberate: without it, status chatter such as "Hermes is still
-    # working" would become an accidental command.
-    for alias in sorted(aliases, key=len, reverse=True):
-        prefix = f"{alias},"
-        if not lowered.startswith(prefix):
+    # working" would become an accidental command. "@alias" is the typed form,
+    # where the agent's own id ("@code-puppy") works too.
+    targets = {**{name: name for name in backends}, **aliases}
+    for alias in sorted(targets, key=len, reverse=True):
+        prefix = next((p for p in (f"{alias},", f"@{alias} ") if lowered.startswith(p)), None)
+        if prefix is None:
             continue
-        backend = aliases[alias]
+        backend = targets[alias]
         task = lowered[len(prefix) :].strip(_TRAILING_PUNCTUATION)
         if re.match(r"^(?:are|is|did|have) you\b", task) and re.search(
             r"\b(?:working|done|finished|complete)\b", task
@@ -1213,6 +1215,47 @@ def _destructive_pattern(destructive_words: tuple[str, ...]) -> re.Pattern | Non
     return re.compile(r"\b(?:" + "|".join(parts) + r")(?:s|es|ed|d|ing)?\b", re.IGNORECASE)
 
 
+# A credential named alongside a verb that puts it somewhere (a file, a note, a
+# message). Reading or checking a secret is fine; writing it out is held,
+# because a leaked token can't be unleaked.
+_SECRET_RE = re.compile(
+    r"\b(?:tokens?|api[\s_-]?keys?|passwords?|passphrases?|secrets?|credentials?|"
+    r"private[\s_-]?keys?|ssh[\s_-]?keys?|access[\s_-]?keys?)\b",
+    re.IGNORECASE,
+)
+_SECRET_EGRESS_RE = re.compile(
+    r"\b(?:write|writes|writing|wrote|written|save|saves|saved|saving|put|puts|putting|"
+    r"copy|copies|copied|copying|paste|pasted|pasting|store|stores|stored|storing|"
+    r"export|exports|exported|exporting|send|sends|sent|sending|post|posts|posted|posting|"
+    r"upload|uploads|uploaded|uploading|email|emails|emailed|emailing|share|shares|shared|"
+    r"sharing|create|creates|created|creating)\b",
+    re.IGNORECASE,
+)
+
+# Words that name an action without asking for it. A prohibition drops one verb,
+# or a list only when it ends in "or" ("do not reply to, delete, or mark"), so
+# "don't stop until you delete it" and "do not wait, delete the files" keep their
+# real request. A state asked about ("check if X is installed") drops only up to
+# its participle.
+_VERB = r"[a-z]+(?:\s+(?:to|from|on))?"
+_PROHIBITED_VERBS_RE = re.compile(
+    rf"\b(?:do\s+not|don't|never)\s+(?:{_VERB}(?:,\s*{_VERB})*,?\s+(?:or|nor)\s+{_VERB}|{_VERB})"
+)
+_STATE_QUESTION_RE = re.compile(
+    r"\b(?:if|whether)\s+[^,.;:()]*?\b(?:is|are|was|were|has\s+been|have\s+been)\s+"
+    r"(?:not\s+|already\s+|still\s+)?[a-z]+e?d\b"
+)
+
+
+def _requested_actions(lowered: str) -> str:
+    """``lowered`` without the actions it forbids or only asks about."""
+    return _STATE_QUESTION_RE.sub(" ", _PROHIBITED_VERBS_RE.sub(" ", lowered))
+
+
+def _moves_a_secret(task: str) -> bool:
+    return bool(_SECRET_RE.search(task) and _SECRET_EGRESS_RE.search(task))
+
+
 def requires_confirmation(
     backend: str,
     task: str,
@@ -1239,16 +1282,23 @@ def requires_confirmation(
       account") is a read-only lookup and is not gated -- unless the utterance
       itself opens with the destructive imperative ("delete everything, here's
       how"), which is a real command.
+
+    Independently of the vocabulary, a task that writes or sends a credential
+    somewhere ("put my token in a file") is held too. Actions a task forbids
+    ("do not delete anything") or only asks about ("check if it is installed")
+    are not requests and never trip the gate.
     """
     pattern = _destructive_pattern(tuple(destructive_words))
-    if pattern is None:
-        return False
     lowered = (task or "").lower().strip()
-    if not pattern.search(lowered):
+    requested = _requested_actions(lowered)
+    destructive = pattern is not None and pattern.search(requested) is not None
+    if not destructive and not _moves_a_secret(requested):
         return False
     first_word = lowered.split(" ", 1)[0] if lowered else ""
-    opens_with_destructive = bool(pattern.match(first_word))
-    if _INFORMATIONAL_LOOKUP_RE.search(lowered) and not opens_with_destructive:
+    opens_with_action = bool(
+        (pattern is not None and pattern.match(first_word)) or _SECRET_EGRESS_RE.match(first_word)
+    )
+    if _INFORMATIONAL_LOOKUP_RE.search(lowered) and not opens_with_action:
         return False
     return True
 

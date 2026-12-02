@@ -21,12 +21,17 @@ DATA_DIR.mkdir(parents=True, exist_ok=True)
 
 
 def _env(name: str, default: str) -> str:
-    """Read simple KEY=value overrides from environment or .env."""
+    """Read simple KEY=value overrides from environment or .env.
+
+    ``RAP_ENV_FILE`` names a file to read instead of the repository's .env;
+    set empty, no file is read (the test suite does this).
+    """
     value = os.getenv(name)
     if value:
         return value
-    path = _ROOT / ".env"
-    if path.exists():
+    env_file = os.getenv("RAP_ENV_FILE")
+    path = _ROOT / ".env" if env_file is None else Path(env_file) if env_file else None
+    if path is not None and path.exists():
         for line in path.read_text(encoding="utf-8").splitlines():
             stripped = line.strip()
             if not stripped or stripped.startswith("#") or "=" not in stripped:
@@ -858,6 +863,17 @@ BUTLER_TASKS_FILE = _env("BUTLER_TASKS_FILE", str(DATA_DIR / "butler_tasks.json"
 # "What's been going on" covers work that finished within this window, beside
 # whatever is still running.
 BUTLER_RECENT_TASK_SECS = float(_env("BUTLER_RECENT_TASK_SECS", "7200"))
+# When an agent can't take a Butler task at all (quota, rate limit, sign-in,
+# unknown model, or no process started), RAP starts the same task on another
+# agent that is up, at most this many times per task before asking the user.
+# It never moves work that needs confirmation, or moves work from an agent
+# outside AGENT_ELEVATED_BACKENDS to one inside it.
+BUTLER_AUTO_FAILOVER = _env_bool("BUTLER_AUTO_FAILOVER", True)
+BUTLER_MAX_AUTO_FAILOVERS = int(_env("BUTLER_MAX_AUTO_FAILOVERS", "2"))
+# Each agent's track record (from AGENT_HISTORY_FILE) weighs an outcome this
+# many days old half as much as one from today. The Butler sees the record,
+# and it breaks ties between agents RAP could move a task to.
+AGENT_TRACK_RECORD_HALF_LIFE_DAYS = float(_env("AGENT_TRACK_RECORD_HALF_LIFE_DAYS", "14"))
 # Skills: <name>/SKILL.md instruction packs (the Claude Code layout) the Butler
 # loads when a request matches one. The packaged ones come first; a skill here
 # with the same name replaces it. Empty offers only the packaged skills.
@@ -902,7 +918,9 @@ BUTLER_RULES = (
     " In 'have Codex check on Code Puppy', Codex does the work and Code Puppy is only the"
     " subject: start the task on Codex. If a tool says a task needs confirmation, ask the"
     " user to confirm; when start_task says it has started, the work is already under"
-    " way, so never ask permission for it. An agent that is still checking is not down:"
+    " way, so never ask permission for it. Never refuse the user's own request because it"
+    " looks risky: start it, and RAP holds risky work until the user confirms it."
+    " An agent that is still checking is not down:"
     " start work on it"
     " rather than refusing. Never promise to follow up unless a tool result says RAP"
     " will. Say what you are about to do at most once per turn; after a tool result,"
@@ -1044,6 +1062,12 @@ AGENT_DESTRUCTIVE_WORDS = (
     "shut down",
     "reboot",
     "overwrite",
+    # Tidy-up requests mean deleting or moving someone's files.
+    "clean up",
+    "cleanup",
+    "clean out",
+    "clear out",
+    "declutter",
 )
 
 # Spoken-name -> backend for VOICE delegation ("Jess, tell Hermes to ...").

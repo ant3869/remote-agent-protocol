@@ -30,6 +30,7 @@ from remote_agent_protocol import (
     lifecycle_ws,
     llm_endpoint,
     memory,
+    narration,
     ollama_models,
     remote_client,
     voice_commands,
@@ -38,7 +39,6 @@ from remote_agent_protocol import (
     agent_status_reporting as agent_status,
 )
 from remote_agent_protocol import config as cfg
-from remote_agent_protocol import personas as persona_catalog
 from remote_agent_protocol.butler import (
     BUILTIN_SKILLS_DIR,
     READ_ONLY_TOOLS,
@@ -49,7 +49,9 @@ from remote_agent_protocol.butler import (
     DispatchOutcome,
     SkillLibrary,
     TaskLedger,
+    TrackRecord,
     WebLookup,
+    history_source,
 )
 from remote_agent_protocol.control_plane import AgentControlPlane, AgentRegistry
 from remote_agent_protocol.control_plane.adapters.base import AgentTask
@@ -281,6 +283,12 @@ class BrainSession:
                 else None
             ),
             announce_checks=self._announce_check_results,
+            track_record=TrackRecord(
+                history_source(cfg.AGENT_HISTORY_FILE, cfg.AGENT_HISTORY_MAX),
+                half_life_days=cfg.AGENT_TRACK_RECORD_HALF_LIFE_DAYS,
+            ),
+            auto_failovers=cfg.BUTLER_MAX_AUTO_FAILOVERS if cfg.BUTLER_AUTO_FAILOVER else 0,
+            elevated=cfg.AGENT_ELEVATED_BACKENDS,
         )
         self._butler = ButlerLoop(
             toolbox=self._butler_toolbox,
@@ -292,6 +300,9 @@ class BrainSession:
             on_tool=self._emit_butler_tool,
             on_timing=lambda timeline: self._emit({"type": "butler_timing", **timeline}),
         )
+        # Acknowledges work sent straight to an addressed agent, in a fresh line each time.
+        self._narrator = narration.Narrator(persona.name, persona.personality)
+        self._narrator.enable()
 
     async def start(self) -> None:
         """Start background services that do not allocate audio/STT/TTS models."""
@@ -1296,8 +1307,11 @@ class BrainSession:
         announcement = text.startswith(ANNOUNCE_PREFIX)
         self._butler_turn_id = f"butler-turn:{utterance['turn_id']}"
         direct = None if announcement else self._butler_pregate(text)
+        addressed = None if announcement or direct is not None else self._addressed_task(text)
         if announcement:
             stream = self._butler.run(self._butler_event_messages(text), READ_ONLY_TOOLS)
+        elif addressed is not None:
+            stream = self._send_addressed(llm_content or text, *addressed)
         elif direct is None:
             messages = [
                 {"role": "system", "content": self._butler_system_instruction()},
@@ -1401,6 +1415,65 @@ class BrainSession:
             },
             {"role": "tool", "tool_call_id": call_id, "content": json.dumps(event)},
         ]
+
+    def _addressed_task(self, text: str) -> tuple[str, str] | None:
+        """(agent, the task in Ant's own words) when the turn names an agent and stands alone.
+
+        A task that points back ("do it", "same thing") needs the Butler to work
+        out what it refers to, so it returns None and the turn goes to the model.
+        """
+        parsed = voice_commands.parse_delegation(text, cfg.AGENT_BACKENDS, cfg.AGENT_SPOKEN_ALIASES)
+        if parsed is None:
+            return None
+        agent, task = parsed
+        if intent_router._is_anaphoric(task) or _POINTS_BACK_RE.match(task):
+            return None
+        # parse_delegation lowercases; take the same span from what Ant said.
+        original = text.strip()
+        start = original.lower().rfind(task)
+        if start < 0 or len(original.lower()) != len(original):
+            return agent, task
+        return agent, original[start : start + len(task)]
+
+    async def _send_addressed(self, said: str, agent: str, task: str) -> AsyncIterator[str]:
+        """Start an addressed task with no model call.
+
+        A started task gets a narrated acknowledgement. A held, refused or failed
+        one is the Butler's to explain, from the tool's result.
+        """
+        arguments = {"agent": agent, "instructions": task, "subject": " ".join(task.split()[:6])}
+        result = await self._butler_toolbox.call("start_task", arguments)
+        self._emit_butler_tool("start_task", arguments, result)
+        if result.get("status") == "started":
+            moment = narration.Moment(
+                narration.KIND_STARTED, agent=result["agent"], task=arguments["subject"]
+            )
+            yield await self._narrator.line(moment)
+            return
+        call_id = "addressed-start_task"
+        messages = [
+            {"role": "system", "content": self._butler_system_instruction()},
+            *self._butler_history(),
+            {"role": "user", "content": said},
+            {
+                "role": "assistant",
+                "content": None,
+                "tool_calls": [
+                    {
+                        "id": call_id,
+                        "type": "function",
+                        "function": {"name": "start_task", "arguments": json.dumps(arguments)},
+                    }
+                ],
+            },
+            {"role": "tool", "tool_call_id": call_id, "content": json.dumps(result)},
+        ]
+        try:
+            async for delta in self._butler.run(messages, READ_ONLY_TOOLS):
+                yield delta
+        except ButlerUnavailable:
+            # The task is already held or refused; the router path would do it again.
+            yield result.get("summary") or result.get("error") or f"{agent} did not take it."
 
     def _butler_pregate(self, text: str) -> str | None:
         """Replies that must not depend on a model: the time, and a held task's yes/no."""
@@ -1758,7 +1831,17 @@ class BrainSession:
                     "content": f"[Agent result from {job.agent}: {job.result}]",
                 }
             )
-        self._agent_events[f"{job.job_id}:{job.status}"] = self._butler._toolbox.job_event(job)  # noqa: SLF001
+        # In Butler mode this may also move the task to another agent, and the
+        # event then says so; None means a Butler tool result already said
+        # this job never started, so there is nothing to announce.
+        event = (
+            await self._butler_toolbox.on_job_finished(job)
+            if cfg.BUTLER_TOOLS_ENABLED
+            else self._butler_toolbox.job_event(job)
+        )
+        if event is None:
+            return
+        self._agent_events[f"{job.job_id}:{job.status}"] = event
         while len(self._agent_events) > 120:
             self._agent_events.pop(next(iter(self._agent_events)))
         self._emit(
@@ -1824,6 +1907,16 @@ class BrainSession:
         task_id = event.get("task_id") or None
         task_ref = self._conversation_hub.task(task_id) if task_id else None
         agent_id = task_ref.agent_id if task_ref is not None else ""
+        if (
+            task_ref is not None
+            and task_ref.attempt_id
+            and self._butler_ledger.by_job(task_ref.attempt_id) is not None
+        ):
+            # The hub's line names its own guess at a substitute ("so I'm
+            # moving it to codex") though nothing moves the task. A Butler
+            # task's announcement says what RAP actually did instead.
+            logger.info(f"Hub intervention for Butler task attempt {task_ref.attempt_id} left out")
+            return
         line = present_butler_intervention(
             event.get("data") or {}, agent_id=agent_id, detail=event.get("detail", "")
         )
@@ -1949,6 +2042,9 @@ class BrainSession:
 # relays them back to the brain, which must summarize rather than route them.
 ANNOUNCE_PREFIX = "[[announce]]"
 
+# An addressed task that only repeats an earlier one ("Codex, same thing again").
+_POINTS_BACK_RE = re.compile(r"^(?:(?:do|try) )?(?:the )?same(?: thing)?(?: again)?$|^again$")
+
 # Opening of a delegation marker. Spotting it early lets streaming stop before
 # any of the marker reaches the speakers.
 _MARKER_START = "[["
@@ -2001,8 +2097,3 @@ def _split_sentences(text: str) -> tuple[str, str]:
     if match is None:
         return "", text
     return text[: match.end()], text[match.end() :]
-
-
-def default_brain_session(on_event=None) -> BrainSession:
-    """Create the default persona brain session."""
-    return BrainSession(persona_catalog.DEFAULT_PERSONA, on_event=on_event)

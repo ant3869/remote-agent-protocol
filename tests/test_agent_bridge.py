@@ -431,6 +431,17 @@ class PureHelperTests(unittest.TestCase):
         job_events = [event for event in events if event.get("type") == "agent_job"]
         self.assertEqual(job_events[-1]["machine"], "Laptop")
 
+    def test_a_job_that_never_launched_is_marked_so(self):
+        async def scenario():
+            bridge = agent_bridge.AgentBridge({}, lambda _event: None)
+            job_id = await bridge.start("openclaw", "status")
+            return bridge.get(job_id)
+
+        job = self._run_async(scenario())
+        self.assertEqual(job.status, agent_bridge.STATUS_FAILED)
+        self.assertTrue(job.launch_failed)
+        self.assertFalse(agent_bridge.AgentJob(job_id="j", agent="a", task="t").launch_failed)
+
     @staticmethod
     def _run_async(coro):
         return asyncio.run(coro)
@@ -640,6 +651,40 @@ class PureHelperTests(unittest.TestCase):
 
     def test_exact_self_check_sentinel_survives_bridge_result_extraction(self):
         lines = ["RAP_SELF_CHECK_OK"]
+
+        self.assertEqual(agent_bridge.fallback_result(lines), "RAP_SELF_CHECK_OK")
+
+    def test_codex_answer_is_its_last_message_not_its_preamble(self):
+        # codex exec writes its header, config warnings, MCP errors and hook
+        # lines before the answer; the answer is the last "codex" block before
+        # the "tokens used" footer. Captured 2026-11-30, Codex v0.166.0.
+        noise = (
+            "2026-12-01T02:16:04Z ERROR rmcp::transport::worker: worker quit with fatal: "
+            'Transport channel closed, when Client(HttpRequest("http/request failed"))'
+        )
+        lines = [
+            "OpenAI Codex v0.166.0",
+            "--------",
+            "workdir: H:\\agent_workspace",
+            "model: gpt-6.1-terra",
+            "session id: 01a22f63",
+            "--------",
+            "user",
+            "RAP self-check. Reply with exactly RAP_SELF_CHECK_OK and nothing else.",
+            "warning: Codex is ignoring 1 unrecognized configuration setting.",
+            *([noise] * 8),
+            "hook: SessionStart",
+            "hook: SessionStart Completed",
+            "codex",
+            "I'll answer directly.",
+            "exec",
+            "pwsh -Command 'echo hi' in H:\\agent_workspace",
+            "codex",
+            "RAP_SELF_CHECK_OK",
+            "tokens used",
+            "38,000",
+            "RAP_SELF_CHECK_OK",
+        ]
 
         self.assertEqual(agent_bridge.fallback_result(lines), "RAP_SELF_CHECK_OK")
 

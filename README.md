@@ -61,7 +61,11 @@ real-time audio pipeline.
   agent's text.
 - The selected tool user is the default for unnamed work, not the only agent:
   address Hermes, Code Puppy, Codex, or Claude Code explicitly for one request,
-  then unnamed work returns to the persisted default automatically.
+  then unnamed work returns to the persisted default automatically. With the
+  tool-calling Butler on, a request that names an agent ("Codex, check the
+  login bug", or a typed `@codex …`; clicking an agent in the side panel
+  types it for you) goes straight to that agent in your own words, and the
+  conversation history shows who each message was for ("You → codex").
 - The companion avatar is a locally rendered holographic butler with expressive
   gaze, phrase-shaped lip sync, state-aware scanlines/glitches, quality tiers,
   reduced-motion behavior, and no CDN dependency.

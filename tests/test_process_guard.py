@@ -78,7 +78,9 @@ class SingleInstanceLockTests(unittest.TestCase):
         )
         with (
             _win32(),
-            patch.object(process_guard.ctypes, "windll", SimpleNamespace(kernel32=kernel32)),
+            patch.object(
+                process_guard.ctypes, "windll", SimpleNamespace(kernel32=kernel32), create=True
+            ),
         ):
             self.assertTrue(process_guard.acquire_single_instance_lock("test-mutex"))
         self.assertEqual(process_guard._mutex_handle, 42)
@@ -94,7 +96,9 @@ class SingleInstanceLockTests(unittest.TestCase):
         )
         with (
             _win32(),
-            patch.object(process_guard.ctypes, "windll", SimpleNamespace(kernel32=kernel32)),
+            patch.object(
+                process_guard.ctypes, "windll", SimpleNamespace(kernel32=kernel32), create=True
+            ),
         ):
             self.assertFalse(process_guard.acquire_single_instance_lock("test-mutex"))
         self.assertIsNone(process_guard._mutex_handle)
@@ -113,7 +117,9 @@ class InstanceProbeTests(unittest.TestCase):
         kernel32 = SimpleNamespace(OpenMutexW=lambda *_a: 7, CloseHandle=closed.append)
         with (
             _win32(),
-            patch.object(process_guard.ctypes, "windll", SimpleNamespace(kernel32=kernel32)),
+            patch.object(
+                process_guard.ctypes, "windll", SimpleNamespace(kernel32=kernel32), create=True
+            ),
         ):
             self.assertTrue(process_guard.instance_is_running("test-mutex"))
         # A leaked handle would keep the slot looking taken after the app exits.
@@ -128,7 +134,9 @@ class InstanceProbeTests(unittest.TestCase):
         )
         with (
             _win32(),
-            patch.object(process_guard.ctypes, "windll", SimpleNamespace(kernel32=kernel32)),
+            patch.object(
+                process_guard.ctypes, "windll", SimpleNamespace(kernel32=kernel32), create=True
+            ),
         ):
             self.assertFalse(process_guard.instance_is_running("test-mutex"))
         self.assertEqual(created, [])
@@ -141,13 +149,17 @@ class InstanceProbeTests(unittest.TestCase):
 class CloseHandlerTests(unittest.TestCase):
     def _install(self, on_close):
         """Install the handler against a fake kernel32 and return the raw callback."""
+        if not hasattr(process_guard.ctypes, "WINFUNCTYPE"):
+            self.skipTest("the console handler needs Windows' ctypes.WINFUNCTYPE")
         registered: list = []
         kernel32 = SimpleNamespace(
             SetConsoleCtrlHandler=lambda handler, add: registered.append(handler) or True,
         )
         with (
             _win32(),
-            patch.object(process_guard.ctypes, "windll", SimpleNamespace(kernel32=kernel32)),
+            patch.object(
+                process_guard.ctypes, "windll", SimpleNamespace(kernel32=kernel32), create=True
+            ),
         ):
             process_guard.install_close_handler(on_close)
         self.assertEqual(len(registered), 1)

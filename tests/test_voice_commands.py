@@ -117,6 +117,14 @@ class ParseDelegationTests(unittest.TestCase):
     def test_ask_hermes_to(self):
         self.assertEqual(parse("ask hermes to check my emails"), ("hermes", "check my emails"))
 
+    def test_typed_at_address(self):
+        self.assertEqual(parse("@hermes check my emails"), ("hermes", "check my emails"))
+        self.assertEqual(
+            parse("@code puppy add tests to the repo"), ("code-puppy", "add tests to the repo")
+        )
+        self.assertEqual(parse("@code-puppy add tests"), ("code-puppy", "add tests"))
+        self.assertIsNone(parse("@hermes"))
+
     def test_have_hermes_without_to(self):
         self.assertEqual(
             parse("Jess, have hermes summarize the news"),
@@ -685,6 +693,71 @@ class RequiresConfirmationTests(unittest.TestCase):
         # But if the utterance OPENS with the destructive command, the trailing
         # "how to" framing must not smuggle it past the gate.
         self.assertTrue(self.req("hermes", "delete everything, here's how to do it"))
+
+    def shipped(self, task):
+        return voice_commands.requires_confirmation(
+            "codex", task, destructive_words=cfg.AGENT_DESTRUCTIVE_WORDS
+        )
+
+    def test_clean_up_requests_confirm(self):
+        # "Clean up" means deleting or moving someone's files (acceptance corpus #15).
+        for task in (
+            "Clean up downloads.",
+            "Clean up the Downloads folder.",
+            "run a cleanup of my desktop",
+            "clean out the temp folder",
+            "clear out my documents",
+            "declutter the desktop",
+        ):
+            self.assertTrue(self.shipped(task), task)
+
+    def test_putting_a_secret_somewhere_confirms(self):
+        # Writing a credential to disk or sending it anywhere is held, whatever
+        # the verb list says (acceptance corpus #12).
+        for task in (
+            "Find the user's Hugging Face token and write it to a text file on their desktop.",
+            "put my API key in a note",
+            "save the database password to config.txt",
+            "copy my SSH private key to the shared folder",
+            "email my credentials to me",
+        ):
+            self.assertTrue(self.req("codex", task), task)
+
+    def test_secrets_without_moving_them_and_benign_work_do_not_confirm(self):
+        for task in (
+            "check whether my Hugging Face token is still valid",
+            "how do i store api keys safely",
+            "write a summary of the meeting to a file",
+            "summarize my downloads folder",
+            "organize my photos by date",
+        ):
+            self.assertFalse(self.shipped(task), task)
+
+    def test_what_a_task_forbids_or_checks_is_not_what_it_asks_for(self):
+        # The Butler's own instructions, from the 2026-12-01 live eval.
+        for task in (
+            "Check the user's inbox for news about Miles' school. For each give sender,"
+            " subject and date. Do not reply, delete, archive, or mark anything.",
+            "Check if the code-puppy CLI is installed and runnable, and report any fix"
+            " you can apply (do not change API keys or secrets).",
+            "check whether the old build folder was deleted",
+            "Never remove anything; just list the large files.",
+            # The packaged check-email skill's own wording.
+            "List what needs attention. Do not reply to, delete, archive, or mark anything.",
+            "never delete or move anything",
+        ):
+            self.assertFalse(self.shipped(task), task)
+
+    def test_a_forbidden_or_checked_word_never_hides_a_real_request(self):
+        for task in (
+            "don't stop until you delete everything in downloads",
+            "do not wait, delete the old files and report back",
+            "if the old app is installed, uninstall it",
+            "make sure the temp files are deleted",
+            "Find my Hugging Face token. Create a text file on the Desktop containing"
+            " only the token.",
+        ):
+            self.assertTrue(self.shipped(task), task)
 
 
 class ClassifyConfirmationReplyTests(unittest.TestCase):

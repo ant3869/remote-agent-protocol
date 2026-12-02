@@ -9,6 +9,7 @@ Output:  models/<phrase_slug>.onnx
 Usage:
     python train.py --phrase "hey nexus" --epochs 50
 """
+
 import argparse
 import re
 import sys
@@ -71,8 +72,8 @@ def main():
     )
 
     print(f"\n[+] Done. Copy {output_path} next to handsfree3.py and set:")
-    print(f"    WAKE_WORD = \"{slugify(args.phrase)}\"")
-    print(f"    owwModel = Model(wakeword_models=[\"{output_path.name}\"], ...)")
+    print(f'    WAKE_WORD = "{slugify(args.phrase)}"')
+    print(f'    owwModel = Model(wakeword_models=["{output_path.name}"], ...)')
 
 
 if __name__ == "__main__":

@@ -24,14 +24,14 @@ except Exception:
 print("\n=== INPUT devices (microphones) ===")
 for i in range(pa.get_device_count()):
     info = pa.get_device_info_by_index(i)
-    if info.get("maxInputChannels", 0) > 0:
+    if int(info.get("maxInputChannels", 0)) > 0:
         tag = "  <-- DEFAULT" if i == default_in else ""
         print(f"  [{i:2}] {info['name']}  ({int(info['maxInputChannels'])} ch){tag}")
 
 print("\n=== OUTPUT devices (speakers) ===")
 for i in range(pa.get_device_count()):
     info = pa.get_device_info_by_index(i)
-    if info.get("maxOutputChannels", 0) > 0:
+    if int(info.get("maxOutputChannels", 0)) > 0:
         tag = "  <-- DEFAULT" if i == default_out else ""
         print(f"  [{i:2}] {info['name']}  ({int(info['maxOutputChannels'])} ch){tag}")
 

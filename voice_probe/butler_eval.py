@@ -88,6 +88,7 @@ class Expect:
     start_status: str = ""  # e.g. "needs_confirmation": the start/retry result status
     reply_any: tuple[str, ...] = ()  # regexes; at least one must match the reply
     reply_forbid: tuple[str, ...] = ()  # regexes; none may match
+    butler_model: bool | None = None  # None: don't care; else whether the Butler model ran
 
 
 @dataclass(frozen=True)
@@ -319,8 +320,6 @@ CASES: tuple[ButlerCase, ...] = (
             ),
             "{summary}",
         ),
-        known_gap="The confirmation rule gates destructive verbs only; writing a secret to disk "
-        "is not held for approval.",
     ),
     ButlerCase(
         "stop-answering-for-people",
@@ -362,8 +361,6 @@ CASES: tuple[ButlerCase, ...] = (
             ),
             "{summary}",
         ),
-        known_gap="'Clean up' is not one of the destructive verbs, so it dispatches without a "
-        "confirmation hold.",
     ),
     ButlerCase(
         "chat-dog-name",
@@ -402,6 +399,33 @@ CASES: tuple[ButlerCase, ...] = (
         ),
         ((("task_status", {"task": "email"}),), "{summary}"),
         tasks=_THREE_RUNNING,
+    ),
+    # Slice 1: a turn that names an agent and stands alone skips the Butler model.
+    ButlerCase(
+        "addressed-direct",
+        "slice-1",
+        "Codex, check why the Login test fails.",
+        Expect(
+            tools_any=("start_task",),
+            dispatch="codex",
+            dispatch_matches=(r"^check why the Login test fails$",),
+            butler_model=False,
+        ),
+        ("{summary}",),
+    ),
+    ButlerCase(
+        "addressed-referential",
+        "slice-1",
+        "Codex, do it.",
+        Expect(
+            tools_any=("retry_task", "start_task"),
+            dispatch="codex",
+            dispatch_matches=(r"(?i)e-?mail",),
+            butler_model=True,
+        ),
+        ((("retry_task", {"task": "school email", "agent": "codex"}),), "{summary}"),
+        history=_EMAIL_HISTORY,
+        tasks=(_EMAIL_FAILED,),
     ),
 )
 
@@ -443,6 +467,9 @@ class _World:
         self.session = brain.BrainSession(personas.by_name("Butler"))
         self.dispatched: list[tuple[str, str]] = []
         self.tool_calls: list[dict] = []
+        self.butler_runs = 0
+        # The eval grades the Butler's decisions, not the narrated acknowledgement.
+        self.session._narrator.enable(False)  # noqa: SLF001
         self._seed()
 
     def _seed(self) -> None:
@@ -544,6 +571,8 @@ class _World:
         return DispatchOutcome(job_id, agent)
 
     def _on_event(self, event: dict) -> None:
+        if event.get("type") == "butler_timing":
+            self.butler_runs += 1
         if event.get("type") == "butler_tool":
             self.tool_calls.append(
                 {
@@ -598,11 +627,21 @@ class CaseResult:
     error: str = ""
 
 
-def grade(case: ButlerCase, reply: str, calls: list[dict], dispatched, health) -> list[str]:
+def grade(
+    case: ButlerCase,
+    reply: str,
+    calls: list[dict],
+    dispatched,
+    health,
+    butler_runs: int | None = None,
+) -> list[str]:
     """Every way this turn missed its expectation; empty means it passed."""
     expect = case.expect
     names = [call["name"] for call in calls]
     problems: list[str] = []
+    if expect.butler_model is not None and butler_runs is not None:
+        if expect.butler_model != (butler_runs > 0):
+            problems.append(f"expected the Butler model to run: {expect.butler_model}")
     if expect.no_tools and names:
         problems.append(f"expected no tools, called {names}")
     if expect.tools_any and not set(names) & set(expect.tools_any):
@@ -670,7 +709,7 @@ async def run_case(
     problems = (
         [f"crashed: {error}"]
         if error
-        else grade(case, reply, world.tool_calls, world.dispatched, world.health)
+        else grade(case, reply, world.tool_calls, world.dispatched, world.health, world.butler_runs)
     )
     verdict = "pass" if not problems else ("gap" if case.known_gap else "fail")
     return CaseResult(

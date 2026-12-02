@@ -288,11 +288,6 @@ def chain(
     return (cloud, local) if cfg.CLOUD_LLM_LOCAL_FALLBACK else (cloud,)
 
 
-def cloud_is_configured() -> bool:
-    """Whether any caller would reach a cloud endpoint at all."""
-    return any(cloud_endpoint(kind) is not None for kind in (BRAIN, INTENT, ORCHESTRATION))
-
-
 def cloud_only_enabled(kind: str = BRAIN) -> bool:
     """Whether ``kind`` is configured to run without a local model fallback."""
     return not cfg.CLOUD_LLM_LOCAL_FALLBACK and cloud_endpoint(kind) is not None

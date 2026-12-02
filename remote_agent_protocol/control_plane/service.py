@@ -202,15 +202,6 @@ class AgentControlPlane:
             stale=True,
         )
 
-    async def get_agent_jobs(self, agent_id: str) -> tuple[ObservedWork, ...] | ControlError:
-        adapter = self._adapters.get(agent_id)
-        if adapter is None:
-            return ControlError("unknown_agent", "That agent is not configured.", agent_id)
-        try:
-            return await adapter.inspect_jobs()
-        except Exception as exc:
-            return ControlError("inspection_failed", str(exc), agent_id)
-
     async def dispatch_task(self, agent_id: str, task: AgentTask) -> JobHandle | ControlResult:
         adapter = self._adapters.get(agent_id)
         if adapter is None:

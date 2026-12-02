@@ -34,7 +34,7 @@ import shutil
 import sys
 import tempfile
 import time
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -348,6 +348,7 @@ class AgentJob:
     # before the attempt it finished with (AGENT_MODEL_CHAINS_JSON).
     model_failovers: list[str] = field(default_factory=list)
     host_modified: bool = False  # the job touched the host app's own source
+    launch_failed: bool = False  # never ran: no process could be started for it
     # Consultation bookkeeping. This is what makes the limits structural: an
     # agent may ask for whatever it likes, but depth and chain travel with the
     # job rather than with the request, so no wording gets a job past them.
@@ -866,9 +867,24 @@ def _unsafe_public_text(text: str) -> bool:
     )
 
 
+def _codex_final_message(lines: list[str]) -> list[str] | None:
+    """The last ``codex`` block before codex exec's ``tokens used`` footer, if any.
+
+    codex exec writes its header, config warnings, MCP and hook lines ahead of
+    the answer, often more than the result budget, so reading from the top
+    loses the answer itself.
+    """
+    stripped = [line.strip() for line in lines]
+    if "tokens used" not in stripped:
+        return None
+    footer = len(stripped) - 1 - stripped[::-1].index("tokens used")
+    starts = [i for i, line in enumerate(stripped[:footer]) if line == "codex"]
+    return lines[starts[-1] + 1 : footer] if starts else None
+
+
 def fallback_result(lines: list[str], max_chars: int = 1200) -> str:
     """Best-effort answer body when a backend exits without structured result."""
-    safe_lines = _user_facing_output_lines(lines)
+    safe_lines = _user_facing_output_lines(_codex_final_message(lines) or lines)
     preferred: list[str] = []
     for line in safe_lines:
         text = line
@@ -1228,7 +1244,7 @@ class AgentBridge:
         self,
         backends: dict[str, list[str]],
         on_event: Callable[[dict], None],
-        on_finished: Callable[[AgentJob], "asyncio.Future | None"] | None = None,
+        on_finished: Callable[[AgentJob], Awaitable[object]] | None = None,
         machines: dict[str, str] | None = None,
         *,
         timeout_secs: float = 0.0,
@@ -2038,6 +2054,7 @@ class AgentBridge:
     async def _fail_fast(self, job: AgentJob, reason: str) -> str:
         job.status = STATUS_FAILED
         job.state = STATE_FAILED
+        job.launch_failed = True
         job.secs = 0.0
         job.lines.append(reason)
         job.summary = reason

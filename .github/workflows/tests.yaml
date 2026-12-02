@@ -49,6 +49,7 @@ jobs:
             --extra kokoro \
             --extra langchain \
             --extra livekit \
+            --extra local \
             --extra pgmq \
             --extra piper \
             --extra redis \

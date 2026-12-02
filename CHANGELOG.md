@@ -10,8 +10,45 @@ see `docs/CHANGELOG.pipecat.md` and https://github.com/pipecat-ai/pipecat.
 
 ## [Unreleased]
 
+## [1.17.0] - 2026-12-01
+
 ### Added
 
+- Talking to an agent by name goes straight to it. "Codex, check the login
+  bug", "ask Hermes to summarize my inbox" or a typed "@codex …" starts the
+  task with your own words and no Butler round trip, and you hear a short
+  acknowledgement. Confirmation, admission and failover work as before; if
+  the task is held or refused, the Butler explains why. A request that points
+  back ("Codex, do it", "same thing") still goes to the Butler, which works
+  out what you meant. Clicking an agent in the side panel addresses your next
+  message to it.
+
+- Every message in an agent conversation now records who it is for and
+  whether it arrived. The conversation history shows "You → codex" and
+  "codex → You". A request to an agent is marked delivered once the agent
+  has it, replied when its answer comes back (the answer links to it), or
+  failed if it never reached the agent; a request still waiting shows
+  "Awaiting reply", and one that never arrived shows "Not delivered". Saved
+  conversations are upgraded on first start; older messages count as answered.
+
+- When an agent can't take a task at all (out of quota, rate-limited, over
+  capacity, signed out, no such model, or it never started), the Butler's
+  task moves to the next agent that is up, and you hear one line saying
+  where it went ("Hermes is out of quota, so Code Puppy has the email
+  search"). Agents that answered recently come first, then idle ones, then
+  the ones with the better record. It moves at most twice per task before
+  asking (`BUTLER_MAX_AUTO_FAILOVERS`; `BUTLER_AUTO_FAILOVER=false` turns it
+  off). Work that needs confirmation never moves on its own, and neither
+  does work on Hermes or Code Puppy going to an agent that runs tools
+  unattended (OpenClaw, Codex, Claude Code): that choice stays yours. If the
+  failed agent reported progress, the next one is told what was already
+  done.
+- The Butler sees each agent's recent record, such as "3 of its last 5 jobs
+  done; the latest failed 20 min ago (quota)", in its notes and in
+  `list_agents`. When you don't name an agent, it prefers one that has been
+  finishing its work. The record comes from the job history, so it survives
+  restarts. Older outcomes count for less
+  (`AGENT_TRACK_RECORD_HALF_LIFE_DAYS`, default 14).
 - Eight more packaged skills written for this setup: `pick-agent` (which
   agent for which work), `keep-trying` (fail over until one works),
   `agent-trouble` (what's wrong with an agent and how to fix it),
@@ -134,6 +171,31 @@ see `docs/CHANGELOG.pipecat.md` and https://github.com/pipecat-ai/pipecat.
 
 ### Fixed
 
+- "Clean up downloads" and "put my token in a file on the desktop" no longer
+  go straight to an agent. Clean-up requests (clean up, clean out, clear out,
+  declutter) now wait for your confirmation like other destructive work, and
+  so does any task that writes or sends a password, token, API key or other
+  credential somewhere. Checking a secret, or asking how to store one, still
+  runs at once.
+- Email checks and agent check-ups no longer stop to ask for confirmation.
+  Confirmation now looks only at what a task asks for: "do not reply to,
+  delete, archive, or mark anything" and "check if it is installed" no longer
+  count as deleting or installing. A task that writes a token into a new file
+  ("create a text file containing the token") now waits for confirmation.
+- Codex no longer shows as down when it is working. Its self-check reply sat
+  behind its own startup output (config warnings, MCP connection errors, hook
+  lines), and RAP kept only the first part of that output, so the reply never
+  counted. RAP now reads Codex's last message.
+- After a restart, a Butler task from before could be mistaken for new,
+  unrelated work, because agent job numbers start over with each run. Asking
+  how the old task went reported the new job's state, and cancelling or
+  correcting the old task could stop the new job. Old attempts now say they
+  ran before the restart, and nothing acts on them.
+- When an agent couldn't even start, `start_task` said it had started and
+  that no result was in yet. It now says the agent couldn't start, and why.
+- After an agent failed, the conversation history could say "so I'm moving it
+  to Codex" when nothing moved. For the Butler's tasks, only what RAP actually
+  did is recorded.
 - Jobs are no longer killed for errors that belong to someone else. An agent
   that prints its prompt back (Hermes does) could be stopped as "out of quota"
   because the prompt quoted an old provider error; output that only repeats

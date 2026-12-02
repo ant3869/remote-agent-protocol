@@ -11,14 +11,6 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 
 
-class OrchestrationMode(StrEnum):
-    """Global/per-persona orchestration mode."""
-
-    LOCAL = "local"
-    CLOUD = "cloud"
-    HYBRID = "hybrid"
-
-
 class Route(StrEnum):
     """Risk-tier classification.
 

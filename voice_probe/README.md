@@ -143,9 +143,8 @@ the tools returned.
 .venv\Scripts\python -m voice_probe butler --mode live --repeats 3 --fail-under 90
 ```
 
-Cases marked `known_gap` describe roadmap behavior RAP does not have yet (today:
-#12 and #15, which the destructive-verb confirmation rule doesn't hold). They
-are reported and never fail a run. Reports go to `data/voice_probe/butler-*.jsonl`
+Cases marked `known_gap` describe roadmap behavior RAP does not have yet (none
+today). They are reported and never fail a run. Reports go to `data/voice_probe/butler-*.jsonl`
 and `.md`.
 
 ## The test corpus (`corpus.py`)

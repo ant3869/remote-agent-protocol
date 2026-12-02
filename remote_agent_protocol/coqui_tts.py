@@ -139,10 +139,6 @@ class CoquiTTSProvider:
         """Return cached model discovery rows."""
         return list_models()
 
-    async def load_model(self, model_id: str, options: dict[str, Any] | None = None) -> None:
-        """Load the selected Coqui model, downloading it if Coqui needs to."""
-        await asyncio.to_thread(self._load_model_sync, model_id, options or {})
-
     async def synthesize(
         self, text: str, options: dict[str, Any] | None = None
     ) -> CoquiSynthesisResult:

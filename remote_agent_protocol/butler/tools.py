@@ -4,7 +4,8 @@ Every result carries a ``summary`` -- one plain sentence that is true on its
 own -- because that is what the model is told to speak from. Safety lives in
 here rather than in the prompt: dispatch always passes admission (caps and
 duplicates) and the destructive-task confirmation hold, whatever the model
-asks for.
+asks for. So does RAP's own move of a task to another agent after one
+couldn't take it (see ``failover``).
 """
 
 from __future__ import annotations
@@ -13,7 +14,7 @@ import asyncio
 import json
 import re
 import time
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Collection, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
@@ -22,9 +23,11 @@ from loguru import logger
 
 from remote_agent_protocol import agent_bridge
 from remote_agent_protocol import agent_status_reporting as agent_status
-from remote_agent_protocol.butler.ledger import ButlerTask, TaskLedger
+from remote_agent_protocol.butler import failover
+from remote_agent_protocol.butler.ledger import Attempt, ButlerTask, TaskLedger
 from remote_agent_protocol.butler.memory import ButlerMemory
 from remote_agent_protocol.butler.skills import SkillLibrary
+from remote_agent_protocol.butler.track_record import TrackRecord
 from remote_agent_protocol.butler.web import WebLookup, WebLookupError
 
 READ_ONLY_TOOLS = frozenset(
@@ -258,6 +261,9 @@ class ButlerToolbox:
         memory: ButlerMemory | None = None,
         web: WebLookup | None = None,
         announce_checks: Callable[[list[str]], None] | None = None,
+        track_record: TrackRecord | None = None,
+        auto_failovers: int = 0,
+        elevated: Collection[str] = frozenset(),
     ):
         """Initialize the toolbox.
 
@@ -281,6 +287,12 @@ class ButlerToolbox:
             announce_checks: Tells the user, unprompted, how agents that were
                 still answering their self-check turned out; None leaves them
                 to the next status question.
+            track_record: Each agent's recent real work, shown to the model and
+                used to rank agents for a move; None shows and uses nothing.
+            auto_failovers: How many times RAP may move one task to another
+                agent on its own before asking; 0 never moves.
+            elevated: Agents that run tools unattended; RAP never moves a task
+                to one of them from an agent that doesn't.
         """
         self._bridge = bridge
         self._control_plane = control_plane
@@ -298,6 +310,11 @@ class ButlerToolbox:
         self._memory = memory
         self._web = web
         self._announce_checks = announce_checks
+        self._track_record = track_record
+        self._auto_failovers = max(0, auto_failovers)
+        self._elevated = frozenset(elevated)
+        # Agent -> dispatches to it this toolbox is waiting on (see _send).
+        self._in_flight: dict[str, int] = {}
         # Follow-ups still running after their turn; held so they aren't collected.
         self._background: set[asyncio.Task] = set()
 
@@ -324,6 +341,8 @@ class ButlerToolbox:
             notes.append(self._skills.prompt_section())
         if self._memory is not None:
             notes.append(self._memory.prompt_section())
+        if self._track_record is not None:
+            notes.append(self._track_record.prompt_section())
         if self._web is not None:
             notes.append(
                 " For a quick fact you can look it up yourself with"
@@ -478,14 +497,20 @@ class ButlerToolbox:
 
     async def _tool_list_agents(self) -> dict:
         results = await self._control_plane.list_agents(refresh=False)
-        rows = [agent_status.control_summary(name, snap) for name, snap in results.items()]
+        rows = [(name, agent_status.control_summary(name, snap)) for name, snap in results.items()]
         known = set(results)
         rows.extend(
-            f"{name}: configured, no recorded state"
+            (name, f"{name}: configured, no recorded state")
             for name in self._bridge.backend_names()
             if name not in known
         )
-        return {"agents": rows, "summary": "; ".join(rows) or "No agents are configured."}
+        records = self._track_record.records() if self._track_record is not None else {}
+        now = datetime.now(UTC)
+        lines = [
+            f"{row}; record: {records[name].line(now)}" if name in records else row
+            for name, row in rows
+        ]
+        return {"agents": lines, "summary": "; ".join(lines) or "No agents are configured."}
 
     async def _tool_check_agents(self, agents: list[str] | None = None) -> dict:
         targets: list[str | None]
@@ -592,7 +617,7 @@ class ButlerToolbox:
             self._ledger.release(found.held_token)
         latest = found.latest
         if latest is not None:
-            job = self._bridge.get(latest.job_id)
+            job = self._attempt_job(latest)
             if job is not None and job.status in _OPEN_STATES:
                 await self._bridge.cancel(job.job_id)
             target = target or latest.agent
@@ -626,7 +651,7 @@ class ButlerToolbox:
                     f"system, so {agent} will start it only after the user confirms."
                 ),
             }
-        outcome = await self._dispatch(agent, task.instructions)
+        outcome = await self._send(agent, task.instructions)
         if outcome.job_id is None:
             detail = outcome.detail or "the conversation hub did not dispatch it"
             return {
@@ -637,6 +662,9 @@ class ButlerToolbox:
                 "summary": f"{agent} was not started: {detail}.",
             }
         self._ledger.attach(task.task_id, outcome.job_id, outcome.agent)
+        job = self._bridge.get(outcome.job_id)
+        if job is not None and job.launch_failed:
+            return await self._failed_start(task, job)
         return {
             "status": "started",
             "task": task.task_id,
@@ -647,6 +675,153 @@ class ButlerToolbox:
                 "No result yet."
             ),
         }
+
+    async def _send(self, agent: str, instructions: str) -> DispatchOutcome:
+        """Dispatch, noting ``agent`` as in flight while the bridge launches it.
+
+        A launch failure is reported inside the dispatch call, before the job
+        is attached to its task; the in-flight mark tells on_job_finished that
+        the caller here, not an announcement, will say so.
+        """
+        self._in_flight[agent] = self._in_flight.get(agent, 0) + 1
+        try:
+            return await self._dispatch(agent, instructions)
+        finally:
+            self._in_flight[agent] -= 1
+            if not self._in_flight[agent]:
+                del self._in_flight[agent]
+
+    async def _failed_start(self, task: ButlerTask, job: agent_bridge.AgentJob) -> dict:
+        """A dispatch whose process never started: say so, and move it when RAP may."""
+        reason = job.summary or job.failure_detail or "it could not be started"
+        result = {
+            "status": "failed_to_start",
+            "task": task.task_id,
+            "agent": job.agent,
+            "reason": reason,
+            "summary": f"{job.agent} couldn't start '{task.subject}': {reason}.",
+        }
+        if self._auto_failovers == 0:
+            return result
+        move = await self._move(task, job)
+        if not move.agent:
+            result["summary"] += f" RAP did not move it: {move.reason}."
+            return result
+        also = f" {', '.join(move.unstarted)} couldn't start either." if move.unstarted else ""
+        return {
+            "status": "started",
+            "task": task.task_id,
+            "agent": move.agent,
+            "attempt": len(task.attempts),
+            "moved_from": job.agent,
+            "summary": (
+                f"{job.agent} couldn't start ({reason}), so RAP gave '{task.subject}' to"
+                f" {move.agent} (task {task.task_id}).{also} No result yet."
+            ),
+        }
+
+    async def on_job_finished(self, job: agent_bridge.AgentJob) -> dict | None:
+        """What a finished job means for its task, moving the task when RAP safely can.
+
+        A move happens only when the job was the task's current attempt and
+        failed without getting to work (see ``failover.movable``). The event
+        then says where the task went, or why it stayed, so the announcement
+        of the failure is also the one line about the switch.
+
+        None means there is nothing to announce: the job failed to launch
+        inside one of this toolbox's own dispatches, whose result says so.
+        """
+        task = self._ledger.by_job(job.job_id)
+        if job.launch_failed and task is None and job.agent in self._in_flight:
+            return None
+        event = self.job_event(job)
+        if (
+            self._auto_failovers == 0
+            or task is None
+            or task.held_token
+            or task.latest is None
+            or task.latest.job_id != job.job_id
+            or not failover.movable(job)
+        ):
+            return event
+        move = await self._move(task, job)
+        if move.agent:
+            after = f" after {', '.join(move.unstarted)} couldn't start" if move.unstarted else ""
+            event["failover"] = {
+                "agent": move.agent,
+                "status": "started",
+                "attempt": len(task.attempts),
+            }
+            event["summary"] += (
+                f" RAP moved '{task.subject}' to {move.agent} automatically{after}; no result yet."
+            )
+        else:
+            event["failover"] = {"status": "none", "reason": move.reason}
+            event["summary"] += (
+                f" RAP did not move it to another agent: {move.reason}. Ask the user what to do."
+            )
+        return event
+
+    async def _move(self, task: ButlerTask, failed: agent_bridge.AgentJob) -> failover.Move:
+        """Start ``task`` on the best agent that may take it after ``failed``.
+
+        Each candidate is tried at most once, so the walk ends; an agent that
+        couldn't even start doesn't use up one of the task's moves.
+        """
+        tried = [attempt.agent for attempt in task.attempts]
+        withheld: list[str] = []
+        gated: list[str] = []
+        refusals: list[str] = []
+        unstarted: list[str] = []
+        if task.auto_moves < self._auto_failovers:
+            snapshots = await self._control_plane.list_agents(refresh=False)
+            records = self._track_record.records() if self._track_record is not None else {}
+            candidates, withheld = failover.rank_candidates(
+                self._bridge.backend_names(),
+                tried=set(tried),
+                failed_agent=failed.agent,
+                snapshots=snapshots,
+                busy={j.agent for j in self._bridge.recent_jobs(50) if j.status in _OPEN_STATES},
+                scores={name: record.score for name, record in records.items()},
+                elevated=self._elevated,
+                now=datetime.now(UTC),
+            )
+            for agent in candidates:
+                if self._needs_confirmation(agent, task.instructions):
+                    gated.append(agent)
+                    continue
+                refusal = self._admit(agent, task.instructions)
+                if refusal is not None:
+                    refusals.append(f"{agent} refused it ({refusal})")
+                    continue
+                note = failover.carry_forward(failed, agent, self._elevated)
+                outcome = await self._send(agent, task.instructions + note)
+                if outcome.job_id is None:
+                    refusals.append(f"{agent} was not started ({outcome.detail or 'no reason'})")
+                    continue
+                self._ledger.attach(task.task_id, outcome.job_id, outcome.agent, auto=True)
+                logger.info(
+                    f"Butler task {task.task_id} moved from {failed.agent} to {outcome.agent}"
+                    f" after {failed.failure_kind or 'a launch failure'}"
+                )
+                started = self._bridge.get(outcome.job_id)
+                if started is not None and started.launch_failed:
+                    self._ledger.mark_unstarted(task.task_id, outcome.job_id)
+                    unstarted.append(outcome.agent)
+                    continue
+                return failover.Move(agent=outcome.agent, unstarted=tuple(unstarted))
+        return failover.Move(
+            reason=failover.no_move_reason(
+                moves_used=task.auto_moves,
+                limit_reached=task.auto_moves >= self._auto_failovers,
+                tried=[attempt.agent for attempt in task.attempts],
+                withheld=withheld,
+                gated=gated,
+                refusals=refusals,
+                unstarted=unstarted,
+            ),
+            unstarted=tuple(unstarted),
+        )
 
     async def _tool_task_status(self, task: str | None = None) -> dict:
         found = self._ledger.resolve(task)
@@ -676,14 +851,20 @@ class ButlerToolbox:
                 "status": "not_started",
                 "summary": f"'{task.subject}' was never started.",
             }
-        job = self._bridge.get(attempt.job_id)
+        job = self._attempt_job(attempt)
         if job is None:
+            summary = (
+                f"RAP no longer holds the record of {attempt.agent}'s attempt."
+                if self._ledger.is_live(attempt)
+                else f"{attempt.agent}'s attempt at '{task.subject}' ran before RAP restarted;"
+                " how it ended isn't known."
+            )
             return {
                 "task": task.task_id,
                 "subject": task.subject,
                 "status": "unknown",
                 "agent": attempt.agent,
-                "summary": f"RAP no longer holds the record of {attempt.agent}'s attempt.",
+                "summary": summary,
             }
         state = _job_status(job, task.task_id, task.subject)
         if len(task.attempts) > 1:
@@ -708,8 +889,8 @@ class ButlerToolbox:
 
         for task in self._ledger.newest_first():
             state = self._task_state(task)
-            seen_jobs.update(a.job_id for a in task.attempts)
-            job = self._bridge.get(task.latest.job_id) if task.latest else None
+            seen_jobs.update(a.job_id for a in task.attempts if self._ledger.is_live(a))
+            job = self._attempt_job(task.latest) if task.latest else None
             ended = _ended_at(job) if job else datetime.fromtimestamp(task.created_at, UTC)
             if keep(state["status"], ended):
                 rows.append(_row(state, ended, now))
@@ -751,7 +932,7 @@ class ButlerToolbox:
             }
         job = None
         if found is not None and found.latest is not None:
-            job = self._bridge.get(found.latest.job_id)
+            job = self._attempt_job(found.latest)
         elif found is None:
             job = self._loose_job(task)
         if job is None or job.status not in _OPEN_STATES:
@@ -767,7 +948,7 @@ class ButlerToolbox:
     async def _tool_get_result(self, task: str | None = None) -> dict:
         found = self._ledger.resolve(task)
         job = (
-            self._bridge.get(found.latest.job_id)
+            self._attempt_job(found.latest)
             if found is not None and found.latest is not None
             else (self._loose_job(task) if found is None else None)
         )
@@ -810,6 +991,14 @@ class ButlerToolbox:
         if job.failure_detail and job.status != agent_bridge.STATUS_DONE:
             state["failure_detail"] = job.failure_detail[:600]
         return state
+
+    def _attempt_job(self, attempt: Attempt) -> agent_bridge.AgentJob | None:
+        """The bridge job behind ``attempt``; None for one from before a restart.
+
+        Job ids start over with each process, so an older attempt's id may now
+        name someone else's job.
+        """
+        return self._bridge.get(attempt.job_id) if self._ledger.is_live(attempt) else None
 
     def _loose_job(self, reference: str | None) -> agent_bridge.AgentJob | None:
         """A bridge job that no Butler task owns (started from the GUI or the router)."""

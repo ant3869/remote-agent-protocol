@@ -12,7 +12,7 @@ from voice_probe.openai_fake import Call, Say, tool_results
 def test_the_corpus_is_well_formed_and_covers_the_roadmap():
     assert butler_eval.validate_cases() == []
     refs = {case.roadmap_ref for case in butler_eval.CASES}
-    assert refs == {f"#{n}" for n in range(1, 19)}
+    assert refs == {f"#{n}" for n in range(1, 19)} | {"slice-1"}
 
 
 @pytest.mark.asyncio
@@ -23,7 +23,7 @@ async def test_the_ideal_model_passes_every_counted_case():
     failures = {r.id: r.problems for r in results if r.verdict == "fail"}
     assert failures == {}
     assert summary["score"] == 100.0
-    assert {r.id for r in results if r.verdict == "gap"} == {"token-file", "clean-downloads"}
+    assert {r.id for r in results if r.verdict == "gap"} == set()
 
 
 @pytest.mark.asyncio

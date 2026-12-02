@@ -451,7 +451,8 @@ textarea { resize: vertical; line-height: 1.5; }
 
 .activity-panel { position: sticky; top: 70px; overflow: hidden; }
 .agent-strip { display: grid; }
-.agent-chip { padding: 12px 14px; border-bottom: 1px solid var(--border-subtle); background: var(--surface-panel); }
+.agent-chip { display: block; width: 100%; padding: 12px 14px; border: 0; border-bottom: 1px solid var(--border-subtle); background: var(--surface-panel); color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.agent-chip:hover { background: var(--surface-hover); }
 .agent-chip:last-child { border-bottom: 0; }
 .agent-chip strong { display: block; margin-bottom: 4px; color: var(--text-secondary); font-size: 13px; }
 .agent-chip span { color: var(--text-faint); font-size: 11px; line-height: 1.4; }

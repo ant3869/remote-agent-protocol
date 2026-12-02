@@ -128,6 +128,10 @@ def _hub_entry(turn: ConversationTurn) -> dict:
         "spoken_text": turn.spoken_text,
         "occurred_at": turn.created_at.isoformat(),
         "source": "hub",
+        "recipients": list(turn.recipients),
+        "reply_to": turn.reply_to,
+        "kind": turn.kind.value if turn.kind else None,
+        "delivery": turn.delivery.value if turn.delivery else None,
     }
 
 

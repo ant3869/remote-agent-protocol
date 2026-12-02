@@ -6,6 +6,8 @@
     text_only: "Text only", queued: "Queued", playing: "Speaking", played: "Spoken",
     interrupted: "Interrupted", failed: "Speech failed", playback_unconfirmed: "Playback unconfirmed",
   };
+  // A request still waiting on its agent, or one that never reached it; replied needs no chip.
+  const requestLabels = { queued: "Queued", delivered: "Awaiting reply", failed: "Not delivered" };
   const statusLabels = {
     running: "Working", waiting: "Waiting", blocked: "Blocked", done: "Completed",
     failed: "Failed", timeout: "Timed out", cancelled: "Cancelled",
@@ -347,13 +349,24 @@
     return fields;
   }
 
+  // "You → codex" for a hub message with recipients; a live row keeps its speaker name.
+  function historyEntryName(entry) {
+    const name = (id, role) => (id === "user" || role === "user" ? "You" : id);
+    const sender = entry.speaker_id ? name(entry.speaker_id, entry.speaker_role) : "Unknown";
+    const recipients = entry.recipients || [];
+    return recipients.length ? `${sender} → ${recipients.map((id) => name(id)).join(", ")}` : (entry.speaker_id || "Unknown");
+  }
+
   function historyEntryNode(entry, { onMemoryClick } = {}) {
     const article = el("article", "conversation-row history-entry");
     article.dataset.key = entry.entry_id;
     article.dataset.source = entry.source;
     const header = el("header", "conversation-header");
-    header.append(el("strong", "conversation-name", entry.speaker_id || "Unknown"));
+    header.append(el("strong", "conversation-name", historyEntryName(entry)));
     if (entry.result_kind) header.append(el("span", "conversation-state history-result", entry.result_kind));
+    if (entry.kind === "request" && requestLabels[entry.delivery]) {
+      header.append(el("span", "conversation-state conversation-delivery", requestLabels[entry.delivery]));
+    }
     if (entry.playback_state) {
       header.append(el("span", "conversation-state conversation-delivery", deliveryLabels[entry.playback_state] || entry.playback_state));
     }
@@ -452,6 +465,7 @@
     progress,
     visibleRows,
     createHistoryView,
+    historyEntryName,
     resolveChannelSelection,
     memoryDetailFields,
   };
