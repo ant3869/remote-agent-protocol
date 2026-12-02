@@ -10,6 +10,32 @@ see `docs/CHANGELOG.pipecat.md` and https://github.com/pipecat-ai/pipecat.
 
 ## [Unreleased]
 
+## [1.18.0] - 2026-12-02
+
+### Added
+
+- The groundwork for the agent room: a loopback MCP server
+  (`remote_agent_protocol/room.py`) that agent jobs will use to read the room,
+  message each other, report progress and hand off work. Each job is known by a
+  private key, never by anything it claims about itself. Claude Code, Codex and
+  Code Puppy get the key out of sight in their environment; Hermes and
+  OpenClaw run every job inside one gateway, so their job gets the key in its
+  instructions and passes it with each call, and the room blanks every live key
+  out of what it sends back. Not yet switched on in the app: the tools answer
+  "not accepting tool calls yet" until the bridge hands keys to real jobs.
+- `python -m remote_agent_protocol.room --install hermes|openclaw|code-puppy`
+  adds the room to that harness's MCP config after showing the exact command
+  and asking, backing up the config first; `--uninstall` removes it, and
+  `--serve` runs a test instance with one key. `RAP_ROOM_PORT` (default 8791)
+  sets the port.
+
+### Fixed
+
+- In brain mode the page says plainly when the speech-to-speech frontend isn't
+  running (mic and voice off, and how to start RAP with them) instead of
+  reporting an unconfirmed input mode. Three voice-stack tests no longer write
+  into the real `logs/` folder.
+
 ## [1.17.0] - 2026-12-01
 
 ### Added

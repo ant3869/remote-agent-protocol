@@ -1001,6 +1001,11 @@ AGENT_CONSULT_BUDGET = int(_env("AGENT_CONSULT_BUDGET", "2"))
 # A consult is one question, not a project, so it gets less rope than a job.
 AGENT_CONSULT_TIMEOUT_SECS = float(_env("AGENT_CONSULT_TIMEOUT_SECS", "120"))
 
+# The agent room's MCP server (remote_agent_protocol/room.py), loopback only. Gateway
+# harnesses (Hermes, OpenClaw) store this port in their MCP config, so changing
+# it means re-running `python -m remote_agent_protocol.room --install <harness>`.
+RAP_ROOM_PORT = int(_env("RAP_ROOM_PORT", "8791"))
+
 # Scope guidance added after every dispatched task (the status protocol is
 # appended). A coding agent handed a vague task treats whatever directory it
 # stands in as the thing to change; this tells it not to.
