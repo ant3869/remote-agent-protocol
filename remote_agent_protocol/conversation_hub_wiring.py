@@ -18,6 +18,7 @@ from remote_agent_protocol.control_plane.registry import AgentRegistry
 from remote_agent_protocol.conversation_hub.context import ContextBudget
 from remote_agent_protocol.conversation_hub.factory import build_conversation_hub
 from remote_agent_protocol.conversation_hub.service import AgentConversationHub, EventListener
+from remote_agent_protocol.room_tools import RoomTools
 
 
 def build_app_conversation_hub(
@@ -38,7 +39,7 @@ def build_app_conversation_hub(
         cfg.AGENT_BACKENDS if backends is None else backends,
         cfg.AGENT_MACHINES if machines is None else machines,
     )
-    return build_conversation_hub(
+    hub = build_conversation_hub(
         store_path=cfg.CONVERSATION_STORE_PATH,
         adapters=adapters,
         registry=registry,
@@ -54,3 +55,6 @@ def build_app_conversation_hub(
         segment_chars=cfg.CONVERSATION_SPEECH_SEGMENT_CHARS,
         on_event=on_event,
     )
+    # The bridge owns the room server; the room's turns live in this hub.
+    bridge.set_room_handler(RoomTools(bridge, hub))
+    return hub

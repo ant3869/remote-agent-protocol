@@ -42,7 +42,7 @@ from typing import TYPE_CHECKING
 
 from loguru import logger
 
-from remote_agent_protocol import collab, remote_protocol, voice_commands
+from remote_agent_protocol import collab, remote_protocol, room, voice_commands
 from remote_agent_protocol import config as cfg
 from remote_agent_protocol.subprocess_resolution import find_shadow_executable, resolve_executable
 
@@ -301,6 +301,14 @@ _QUESTION_MARKER_RE = re.compile(
     re.IGNORECASE,
 )
 _HERMES_SESSION_AGENTS = {"hermes"}
+# Room access by executable name: these open their own MCP connection per job and
+# read the key from the env; a gateway harness gets it in its instructions.
+_ROOM_ENV_HARNESSES = frozenset({"claude", "codex", "code-puppy"})
+_ROOM_KEY_IN_PROMPT = room.GATEWAY_HARNESSES
+_ROOM_KEY_NOTE = (
+    "Your room key for the rap_room tools is {key}. It is a credential: pass it only "
+    "as the room_key argument of a rap_room tool and never write it anywhere else."
+)
 _HERMES_SESSION_RE = re.compile(
     r"^(?:session_id:|Session:)\s*(\d{8}_\d{6}_[0-9a-f]{6})$", re.IGNORECASE
 )
@@ -376,6 +384,7 @@ class AgentJob:
     # The full prompt this attempt was launched with, so output that merely
     # repeats it is never mistaken for the agent's own failure.
     _prompt: str = field(default="", repr=False)
+    _room_key: str = field(default="", repr=False)  # this attempt's room key, if any
 
 
 def clean_session_template(template: list[str]) -> list[str]:
@@ -503,6 +512,23 @@ def build_command(
         )
         command[insert_at:insert_at] = extra_args
     return command
+
+
+def room_args(executable: str, url: str) -> list[str]:
+    """Flags that point a per-job harness at the room; the key itself stays in the env."""
+    if executable == "claude":
+        auth = {"Authorization": f"Bearer ${{{room.TOKEN_ENV}}}"}
+        server = {"type": "http", "url": url, "headers": auth}
+        return ["--mcp-config", json.dumps({"mcpServers": {room.ENTRY: server}})]
+    if executable == "codex":
+        prefix = f"mcp_servers.{room.ENTRY}"
+        return [
+            "-c", f'{prefix}.url="{url}"',
+            "-c", f'{prefix}.bearer_token_env_var="{room.TOKEN_ENV}"',
+            # Without it every call fails under approval "never"; the room enforces its own limits.
+            "-c", f'{prefix}.default_tools_approval_mode="approve"',
+        ]  # fmt: skip
+    return []  # Code Puppy's installed entry reads the env itself
 
 
 def _write_agent_prompt(task: str) -> Path:
@@ -1337,6 +1363,10 @@ class AgentBridge:
         self._tasks: set[asyncio.Task] = set()
         self._idle_notified = True
         self._public_work_since_idle = False
+        self._room: room.RoomServer | None = None
+        self._room_handler: room.ToolHandler | None = None
+        self._room_lock = asyncio.Lock()
+        self._room_unavailable = False
         for agent, provider in (default_model_targets or {}).items():
             if self.set_model_override(agent, provider) is None:
                 logger.warning(
@@ -1599,7 +1629,10 @@ class AgentBridge:
     async def _launch_with_failover(self, job: AgentJob, task: str, cwd: str | None) -> None:
         """Launch ``job``, relaunching it down its agent's model chain while _stream asks to."""
         while True:
-            await self._launch(job, task, cwd)
+            try:
+                await self._launch(job, task, cwd)
+            finally:
+                self._leave_room(job)
             provider, job._failover_to = job._failover_to, None
             if provider is None:
                 return
@@ -1669,6 +1702,64 @@ class AgentBridge:
                 f"turns (job {job.job_id}) -- starting a fresh session to bound latency."
             )
 
+    def set_room_handler(self, handler: room.ToolHandler) -> None:
+        """Answer the room's tool calls with ``handler``; set it before the first job."""
+        self._room_handler = handler
+
+    def report_status(self, job_id: str, status: dict) -> bool:
+        """Apply a status a job reported through the room, vetted like a status marker line.
+
+        shortcut: a terminal report does not stop the process after the completion grace the
+        way a marker line does; the job settles when the agent exits. Add that if a harness
+        is seen lingering after task_report(done).
+        """
+        job = self._jobs.get(job_id)
+        parsed = parse_status_line(f"{_STATUS_MARKER} {json.dumps(status)}")
+        if job is None or parsed is None or job.status not in _ACTIVE_STATUSES:
+            return False
+        self._apply_status(job, parsed)
+        return True
+
+    async def _room_server(self) -> room.RoomServer | None:
+        """The room, started by the first job that needs it; None when off or unbindable."""
+        async with self._room_lock:
+            if self._room is None and cfg.RAP_ROOM_ENABLED and not self._room_unavailable:
+                from remote_agent_protocol import __version__
+
+                server = room.RoomServer(
+                    cfg.RAP_ROOM_PORT, call_tool=self._room_handler, version=__version__
+                )
+                try:
+                    await server.start()
+                except OSError as e:
+                    # Jobs still run without it; warn once rather than on every launch.
+                    self._room_unavailable = True
+                    logger.warning(f"Room MCP server could not start: {e}")
+                    return None
+                self._room = server
+            return self._room
+
+    async def _join_room(
+        self, job: AgentJob, executable: str
+    ) -> tuple[str, list[str], dict[str, str]]:
+        """Issue this launch a room key: (instructions to add, extra args, child env)."""
+        if job.internal or executable not in _ROOM_ENV_HARNESSES | _ROOM_KEY_IN_PROMPT:
+            return "", [], {}
+        server = await self._room_server()
+        if server is None:
+            return "", [], {}
+        job._room_key = server.issue(job.job_id)
+        if executable in _ROOM_KEY_IN_PROMPT:
+            return _ROOM_KEY_NOTE.format(key=job._room_key), [], {}
+        env = {room.TOKEN_ENV: job._room_key, room.URL_ENV: server.url}
+        return "", room_args(executable, server.url), env
+
+    def _leave_room(self, job: AgentJob) -> None:
+        """Revoke the launch's key; the room's token map otherwise grows by one per job."""
+        if job._room_key and self._room is not None:
+            self._room.revoke(job._room_key)
+        job._room_key = ""
+
     async def _launch(self, job: AgentJob, task: str, cwd: str | None) -> None:
         """Resolve cwd, build the command, spawn the subprocess, and stream it to completion."""
         agent = job.agent
@@ -1733,8 +1824,11 @@ class AgentBridge:
                     command_task += "\n\n" + consult_protocol(
                         peers, str(folder), budget=cfg.AGENT_CONSULT_BUDGET
                     )
-        job._prompt = command_task
         template = list(job._command_template) if job._command_template else self._backends[agent]
+        room_note, room_extra, room_env = await self._join_room(job, Path(template[0]).stem.lower())
+        if room_note:
+            command_task += "\n\n" + room_note
+        job._prompt = command_task
         try:
             prompt_file = _write_agent_prompt(command_task) if "{task_file}" in template else None
         except OSError as e:
@@ -1746,7 +1840,7 @@ class AgentBridge:
             template,
             command_task,
             task_file=str(prompt_file) if prompt_file else None,
-            extra_args=self._job_model_args(job),
+            extra_args=[*(self._job_model_args(job) or ()), *room_extra],
         )
         if not job._clean_session and agent in _HERMES_SESSION_AGENTS:
             self._maybe_rotate_session(agent, job)
@@ -1776,7 +1870,7 @@ class AgentBridge:
                 # Output is decoded as UTF-8, so ask for UTF-8: a Python agent
                 # printing any non-ASCII character otherwise dies on Windows'
                 # cp1252 stdout before it reports anything.
-                env={**os.environ, "PYTHONIOENCODING": "utf-8"},
+                env={**os.environ, "PYTHONIOENCODING": "utf-8", **room_env},
             )
         except (OSError, FileNotFoundError) as e:
             if prompt_file:
@@ -1893,6 +1987,9 @@ class AgentBridge:
         # A task's discard callback runs a loop tick after it finishes; drop
         # finished ones now so nothing outlives shutdown in the bookkeeping.
         self._tasks.difference_update({task for task in self._tasks if task.done()})
+        if self._room is not None:
+            await self._room.stop()
+            self._room = None
 
     # -- internals ------------------------------------------------------------
 
@@ -2131,6 +2228,8 @@ class AgentBridge:
             line = clean_line(raw.decode("utf-8", errors="replace"))
             if not line:
                 continue
+            if job._room_key:  # before anything stores, parses or speaks the line
+                line = line.replace(job._room_key, room.REDACTED)
             if not job.answered_model and (found_model := extract_answered_model(line)):
                 job.answered_model = found_model
             if job.agent in _HERMES_SESSION_AGENTS and (

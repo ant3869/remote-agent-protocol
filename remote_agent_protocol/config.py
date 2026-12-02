@@ -1005,6 +1005,12 @@ AGENT_CONSULT_TIMEOUT_SECS = float(_env("AGENT_CONSULT_TIMEOUT_SECS", "120"))
 # harnesses (Hermes, OpenClaw) store this port in their MCP config, so changing
 # it means re-running `python -m remote_agent_protocol.room --install <harness>`.
 RAP_ROOM_PORT = int(_env("RAP_ROOM_PORT", "8791"))
+# Start the room with the first agent job and give each local job a room key.
+RAP_ROOM_ENABLED = _env_bool("RAP_ROOM_ENABLED", False)
+# Work one agent starts for another through the room: how many hand-offs deep a
+# chain may go (Ant's task is depth 0), and how many tasks one chain may start.
+AGENT_DELEGATE_MAX_DEPTH = int(_env("AGENT_DELEGATE_MAX_DEPTH", "2"))
+AGENT_DELEGATE_BUDGET = int(_env("AGENT_DELEGATE_BUDGET", "3"))
 
 # Scope guidance added after every dispatched task (the status protocol is
 # appended). A coding agent handed a vague task treats whatever directory it

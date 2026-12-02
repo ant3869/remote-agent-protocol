@@ -33,6 +33,7 @@ from .events import (
     MEMORY_FORGOTTEN,
     MEMORY_PROMOTED,
     RESULT_AVAILABLE,
+    ROOM_TURN,
     SESSION_BOUND,
     SESSION_RESET,
     TASK_ASSIGNED,
@@ -88,6 +89,10 @@ _PRESENTATION_REQUEST = (
 _INVALID_FINAL_OUTPUT = "invalid_final_output"
 
 BUTLER_CHANNEL_ID = "coordinator:butler"
+# One shared channel for agent-to-agent messages, not the agents' own channels: a message
+# has several parties, and an agent channel's turns feed that agent's dispatch context,
+# where peer text would read as part of Ant's conversation.
+ROOM_CHANNEL_ID = "room"
 
 
 def _channel_id_for(agent_id: str) -> str:
@@ -937,6 +942,35 @@ class AgentConversationHub:
                 data={"memory_id": memory_id},
             )
             return forgotten
+
+    # -- Agent room -------------------------------------------------------------
+
+    async def post_room_turn(self, turn: ConversationTurn) -> None:
+        """Append one agent-room message and save it."""
+        async with self._lock:
+            self._turns.append(turn)
+            self._save()
+        self._emit(
+            ROOM_TURN,
+            ROOM_CHANNEL_ID,
+            task_id=turn.task_id or "",
+            data={
+                "turn_id": turn.turn_id,
+                "speaker": turn.speaker_id,
+                "recipients": list(turn.recipients),
+                "kind": turn.kind.value if turn.kind else None,
+                "delivery": turn.delivery.value if turn.delivery else None,
+            },
+        )
+
+    async def set_room_delivery(self, turn_ids: list[str], delivery: Delivery) -> None:
+        """Move room messages along their delivery state and save."""
+        if not turn_ids:
+            return
+        async with self._lock:
+            for turn_id in turn_ids:
+                self._set_delivery(turn_id, delivery)
+            self._save()
 
     # -- Internals ------------------------------------------------------------
 

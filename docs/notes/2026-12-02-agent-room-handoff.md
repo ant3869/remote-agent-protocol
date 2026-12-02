@@ -11,8 +11,16 @@ handoff (`2026-12-01-agent-room-handoff.md`) still holds for Slice 1 and the gen
 - **Done (build step 1):** `remote_agent_protocol/room.py` (loopback MCP server, `--serve`
   test instance, `--install`/`--uninstall` per harness), `room_shim.py` (stdio relay),
   `config.RAP_ROOM_PORT` (default 8791), `tests/test_room.py` (25 tests).
-- **Not wired into the app yet.** Nothing starts `RoomServer`, the bridge mints no keys, and
-  `call_tool` is `None`, so every tool answers "The room is not accepting tool calls yet."
+- **Done (build step 2, unreleased):** with `RAP_ROOM_ENABLED=true` the bridge starts
+  `RoomServer` on the first local job (`AgentBridge._room_server`), issues a key per launch
+  attempt (`_join_room`) and revokes it in `_launch_with_failover`'s `finally`
+  (`_leave_room`); `shutdown()` stops the server. Per-job harnesses get
+  `RAP_ROOM_TOKEN`/`RAP_ROOM_URL` in the child env plus `room_args` (Claude Code
+  `--mcp-config`, Codex `-c mcp_servers.rap_room.*`); Hermes/OpenClaw get the key in the
+  prompt. `_consume` redacts the key from every line before anything parses, stores or speaks
+  it. Internal jobs (self-checks), mock and remote jobs get no key. Tests: `tests/test_room.py`.
+- **Still not live:** `call_tool` is `None`, so every tool answers "The room is not accepting
+  tool calls yet." Not yet run against the real harnesses with the flag on.
 
 ## How identity works (the part that changed during this session)
 
@@ -42,14 +50,14 @@ and the job (not any argument) supplies identity, depth, budget and chain.
 
 ## Next: build step 2 onward (spec "Build order")
 
-1. **Wire the server and keys into the bridge.** Start `RoomServer(cfg.RAP_ROOM_PORT, call_tool=…)`
-   with the brain (add `RAP_ROOM_ENABLED`, default off, when it actually gates this; it was
-   removed as unused). In `AgentBridge._launch`: `issue()` per job, revoke on every terminal path
-   (the token dict is otherwise an unbounded per-job leak). Per-job harnesses: set
-   `RAP_ROOM_TOKEN`/`RAP_ROOM_URL` in the child env and add Claude Code's `--mcp-config` /
-   Codex's `-c` flags to the built command. Gateway harnesses: put the key in the instructions
-   ("credential, pass only as `room_key`") and **redact it from the job's stdout, summary and
-   history** before anything is stored or spoken.
+**Superseded:** step 2 is done; continue from `2026-12-02-agent-room-step3-handoff.md`.
+
+1. ~~Wire the server and keys into the bridge.~~ Done (above). Before relying on it, run one
+   job per harness with `RAP_ROOM_ENABLED=true` and check its MCP connection in the log
+   (`Room MCP: job-N connected`). `--strict-mcp-config` was left off Claude Code's launch so a
+   delegated Claude keeps the user's own MCP servers; add it only if they interfere.
+   `call_tool` is passed nowhere yet: step 2 adds the handler to `RoomServer(...)` in
+   `AgentBridge._room_server`.
 2. `room_read`, `room_send` (`client_id` dedup), `room_reply`, `task_report` over
    `ConversationTurn` with Slice 1's fields.
 3. `room_members`, `room_delegate` through `ButlerToolbox.start_task`, chain guardrails

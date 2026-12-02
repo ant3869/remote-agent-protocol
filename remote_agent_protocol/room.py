@@ -126,7 +126,7 @@ for _tool in TOOLS:
         "description": "Your room key, only if your task instructions give you one.",
     }
 _TOOL_NAMES = frozenset(tool["name"] for tool in TOOLS)
-_REDACTED = "[room key]"
+REDACTED = "[room key]"
 
 
 def handshake_reply(message: dict[str, Any], version: str = "0") -> dict[str, Any] | None:
@@ -257,7 +257,7 @@ class RoomServer:
 
     def _redact(self, text: str) -> str:
         for token in self._tokens:
-            text = text.replace(token, _REDACTED)
+            text = text.replace(token, REDACTED)
         return text
 
     async def _tools_call(
@@ -294,7 +294,7 @@ class RoomServer:
 # Per-job harness: references the harness expands from the job's environment.
 _SHIM_ENV = (f"{TOKEN_ENV}=${{{TOKEN_ENV}}}", f"{URL_ENV}=${{{URL_ENV}}}")
 _SHIM_MODULE = "remote_agent_protocol.room_shim"
-_ENTRY = "rap_room"
+ENTRY = "rap_room"
 HARNESSES = ("hermes", "openclaw", "code-puppy")
 # Their MCP servers run in a long-lived gateway that never sees a job's env, so
 # the entry carries only the fixed URL and each job passes its key per call.
@@ -312,25 +312,25 @@ def install_command(harness: str, *, remove: bool = False) -> list[str]:
     python = sys.executable
     if harness == "hermes":
         if remove:
-            return ["hermes", "mcp", "remove", _ENTRY]
+            return ["hermes", "mcp", "remove", ENTRY]
         return [
-            "hermes", "mcp", "add", _ENTRY, "--command", python,
+            "hermes", "mcp", "add", ENTRY, "--command", python,
             "--env", f"{URL_ENV}={_gateway_url()}", "--args", "-m", _SHIM_MODULE,
         ]  # fmt: skip
     if harness == "openclaw":
         if remove:
-            return ["openclaw", "mcp", "unset", _ENTRY]
+            return ["openclaw", "mcp", "unset", ENTRY]
         entry = {
             "command": python,
             "args": ["-m", _SHIM_MODULE],
             "env": {URL_ENV: _gateway_url()},
         }
-        return ["openclaw", "mcp", "set", _ENTRY, json.dumps(entry)]
+        return ["openclaw", "mcp", "set", ENTRY, json.dumps(entry)]
     if harness == "code-puppy":
         if remove:
-            return ["code-puppy", "--setup", "mcp", "remove", _ENTRY]
+            return ["code-puppy", "--setup", "mcp", "remove", ENTRY]
         return [
-            "code-puppy", "--setup", "mcp", "add", _ENTRY, "--command", python,
+            "code-puppy", "--setup", "mcp", "add", ENTRY, "--command", python,
             "--arg=-m", f"--arg={_SHIM_MODULE}",
             *(f"--env={pair}" for pair in _SHIM_ENV), "--bind", "code-puppy",
         ]  # fmt: skip
@@ -384,11 +384,11 @@ def _mark_stdio(path: Path) -> None:
     # `code-puppy --setup mcp add --command` omits "type", and Code Puppy then loads the
     # entry as SSE (seen on 0.0.971). Only the rap_room entry is touched.
     data = json.loads(path.read_text(encoding="utf-8"))
-    entry = data.get("mcp_servers", {}).get(_ENTRY)
+    entry = data.get("mcp_servers", {}).get(ENTRY)
     if isinstance(entry, dict) and "type" not in entry:
         entry["type"] = "stdio"
         path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
-        print(f"Set {_ENTRY} type to stdio in {path}")
+        print(f"Set {ENTRY} type to stdio in {path}")
 
 
 async def _serve(port: int) -> None:

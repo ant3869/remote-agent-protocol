@@ -10,6 +10,25 @@ see `docs/CHANGELOG.pipecat.md` and https://github.com/pipecat-ai/pipecat.
 
 ## [Unreleased]
 
+### Added
+
+- With `RAP_ROOM_ENABLED=true`, the agent room's server starts with the first
+  agent job and each local job gets its own room key, revoked when the job
+  ends. Claude Code and Codex are pointed at the room per launch, Code Puppy
+  reads the key from its environment, and Hermes and OpenClaw get it in their
+  instructions; the key is blanked out of anything a job prints.
+- The room's first four tools work. `room_read` shows a job the room's messages
+  as quoted data, `room_send` messages Ant or another agent (starting an idle
+  agent's job, or leaving mail for its next one, and never twice for the same
+  `client_id`), `room_reply` answers a message sent to that agent, and
+  `task_report` reports progress the same way a status line does. Messages are
+  kept in their own "room" channel of the conversation store with the sending
+  job recorded. A message that reads like an instruction or asks for a change
+  starts no work, and neither does one sent to an elevated agent or past the
+  new `AGENT_DELEGATE_MAX_DEPTH` (2) and `AGENT_DELEGATE_BUDGET` (3) limits; the
+  refusal is recorded in the room. `room_members` and `room_delegate` still
+  answer that they aren't available.
+
 ## [1.18.1] - 2026-12-02
 
 ### Fixed

@@ -28,6 +28,7 @@ TASK_REASSIGNED = "conversation_task_reassigned"
 RESULT_AVAILABLE = "conversation_result_available"
 BUTLER_INTERVENTION_STARTED = "conversation_butler_intervention_started"
 BUTLER_INTERVENTION_RESOLVED = "conversation_butler_intervention_resolved"
+ROOM_TURN = "conversation_room_turn"
 
 
 @dataclass(frozen=True, slots=True)

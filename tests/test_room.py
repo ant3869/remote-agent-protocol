@@ -3,6 +3,7 @@
 import asyncio
 import io
 import json
+import sys
 
 import pytest
 import pytest_asyncio
@@ -306,3 +307,98 @@ def test_install_asks_before_changing_anything(monkeypatch, tmp_path):
     assert room.run_install("hermes", remove=False, assume_yes=False) == 1
     assert ran == []
     assert [p.name for p in tmp_path.iterdir()] == ["config.yaml"]
+
+
+# --- the bridge hands each launch a key -------------------------------------
+
+_PYTHON = __import__("pathlib").Path(sys.executable).stem.lower()
+
+
+async def _run_job(backend, task="do it"):
+    from remote_agent_protocol import agent_bridge
+
+    bridge = agent_bridge.AgentBridge({"a": backend}, lambda _e: None, kill_grace_secs=0.5)
+    job_id = await bridge.start("a", task)
+    for _ in range(200):
+        job = bridge.get(job_id)
+        if job.status in (agent_bridge.STATUS_DONE, agent_bridge.STATUS_FAILED):
+            break
+        await asyncio.sleep(0.05)
+    await asyncio.gather(*bridge._tasks)  # the launch has fully returned
+    server = bridge._room
+    live = dict(server._tokens) if server else None
+    await bridge.shutdown()
+    return job, live
+
+
+@pytest.fixture
+def room_on(monkeypatch):
+    from remote_agent_protocol import agent_bridge
+    from remote_agent_protocol import config as cfg
+
+    monkeypatch.setattr(cfg, "RAP_ROOM_ENABLED", True)
+    monkeypatch.setattr(cfg, "RAP_ROOM_PORT", 0)
+    return agent_bridge
+
+
+def test_room_args_keep_the_key_off_the_command_line():
+    from remote_agent_protocol import agent_bridge
+
+    url = "http://127.0.0.1:8791/mcp"
+    claude = agent_bridge.room_args("claude", url)
+    config = json.loads(claude[claude.index("--mcp-config") + 1])["mcpServers"]["rap_room"]
+    assert config["url"] == url
+    assert config["headers"]["Authorization"] == "Bearer ${RAP_ROOM_TOKEN}"
+    codex = " ".join(agent_bridge.room_args("codex", url))
+    assert 'bearer_token_env_var="RAP_ROOM_TOKEN"' in codex
+    assert 'default_tools_approval_mode="approve"' in codex
+    assert agent_bridge.room_args("code-puppy", url) == []
+
+
+@pytest.mark.asyncio
+async def test_a_per_job_harness_gets_its_key_in_env_redacted_and_revoked(room_on, monkeypatch):
+    monkeypatch.setattr(room_on, "_ROOM_ENV_HARNESSES", frozenset({_PYTHON}))
+    script = (
+        "import json, os; key = os.environ['RAP_ROOM_TOKEN']\n"
+        "print('key', key, os.environ['RAP_ROOM_URL'], flush=True)\n"
+        "print('@@JESS_STATUS ' + json.dumps({'state': 'completed', 'summary': 'ok ' + key,"
+        " 'result': 'used ' + key}), flush=True)\n"
+    )
+    job, live = await _run_job([sys.executable, "-u", "-c", script])
+    assert job.status == "done", job.failure_detail
+    assert any(line.startswith("key [room key] http://127.0.0.1:") for line in job.lines)
+    assert job.result == "used [room key]" and job.summary == "ok [room key]"
+    assert live == {}
+
+
+@pytest.mark.asyncio
+async def test_a_gateway_job_gets_its_key_in_its_instructions(room_on, monkeypatch):
+    monkeypatch.setattr(room_on, "_ROOM_KEY_IN_PROMPT", frozenset({_PYTHON}))
+    script = (
+        "import os, sys\n"
+        "print('env', os.environ.get('RAP_ROOM_TOKEN'), flush=True)\n"
+        "for line in open(sys.argv[1], encoding='utf-8'):\n"
+        "    if 'room_key' in line: print(line.strip(), flush=True)\n"
+        'print(\'@@JESS_STATUS {"state":"completed","summary":"ok"}\', flush=True)\n'
+    )
+    job, live = await _run_job([sys.executable, "-u", "-c", script, "{task_file}"])
+    assert job.status == "done", job.failure_detail
+    assert "env None" in job.lines
+    keyed = [line for line in job.lines if "room_key" in line]
+    assert keyed and all("[room key]" in line for line in keyed)
+    assert live == {}
+
+
+@pytest.mark.asyncio
+async def test_room_off_launches_without_a_key(monkeypatch):
+    from remote_agent_protocol import agent_bridge
+    from remote_agent_protocol import config as cfg
+
+    monkeypatch.setattr(cfg, "RAP_ROOM_ENABLED", False)
+    monkeypatch.setattr(agent_bridge, "_ROOM_ENV_HARNESSES", frozenset({_PYTHON}))
+    script = (
+        "import os; print('env', os.environ.get('RAP_ROOM_TOKEN'), flush=True)\n"
+        'print(\'@@JESS_STATUS {"state":"completed","summary":"ok"}\', flush=True)\n'
+    )
+    job, live = await _run_job([sys.executable, "-u", "-c", script])
+    assert "env None" in job.lines and live is None

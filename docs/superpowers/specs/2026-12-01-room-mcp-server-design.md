@@ -144,7 +144,14 @@ The live §9.1 test (Claude Code delegating to Hermes) needs Slice 3, since Clau
    Code Puppy work with the bearer key; Hermes works with the room key per call (table above).
 2. Key mint, revoke and lookup in the bridge; `RAP_ROOM_TOKEN` in the child env, or the key in
    the instructions (and redacted from output) for Hermes and OpenClaw.
+   **Done 2026-12-02:** `AgentBridge._join_room`/`_leave_room`, `room_args`, behind
+   `RAP_ROOM_ENABLED` (default off).
 3. `room_read`, `room_send` (with `client_id` dedup), `room_reply`, `task_report`.
+   **Done 2026-12-02:** `remote_agent_protocol/room_tools.py` (`RoomTools`, set on the bridge
+   by `build_app_conversation_hub`), turns in the hub's `room` channel
+   (`AgentConversationHub.post_room_turn`/`set_room_delivery`), `AgentBridge.report_status`.
+   `room_send` already applies the chain limits, the elevated refusal and the
+   confirmation-word refusal; step 4 reuses them for `room_delegate`.
 4. `room_members` and `room_delegate` through `start_task`, with the chain guardrails.
 5. Silence rule and the history panel's provenance line.
 6. Docs: `docs/architecture.md`, `CHANGELOG.md`, `env.example`.
