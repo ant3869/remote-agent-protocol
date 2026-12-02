@@ -32,7 +32,8 @@
         disabled: true,
         hidden: false,
         tone: "error",
-        text: error || "Input mode synchronization is unconfirmed. Audio controls are locked.",
+        text: error || "The voice frontend hasn't answered, so the mic and voice are off. If this lasts, close RAP " +
+          "and start it from the Remote Agent Protocol shortcut (scripts\\start_voice.bat).",
       };
     }
     if (error) return { disabled: false, hidden: false, tone: "error", text: error };
@@ -41,7 +42,7 @@
         disabled: false,
         hidden: false,
         tone: "error",
-        text: "External microphone mute state is unconfirmed. Treat the microphone as live.",
+        text: "The voice frontend hasn't confirmed the mute state. Treat the microphone as live.",
       };
     }
     if (status?.voiceMode === "wake_word" && status?.wake?.phase === "error") {

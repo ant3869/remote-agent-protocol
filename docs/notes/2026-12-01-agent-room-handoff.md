@@ -60,6 +60,13 @@ test, because both are elevated today and are kept from peer text.
 - **Tests:** never run bare `pytest`; `tests/` includes the vendored Pipecat suite. Scope runs, for
   example `.venv\Scripts\python -m pytest tests\test_butler.py tests\test_agent_conversation_hub.py`.
   JS: `node --test tests/js/*.test.mjs` (the directory form fails).
+- **Launching for a voice test:** with `RAP_MODE=brain`, only the desktop shortcut
+  (`scripts\start_voice.bat`, i.e. `voice_stack`) starts the speech-to-speech frontend that owns
+  the mic and speakers. `start_gui.bat` or `python -m remote_agent_protocol` gives a working text
+  chat with no mic and no voice, and while that instance runs the shortcut only reopens its tab.
+  Close every RAP window first. The stack's logs are `logs/rap-brain-gui.log` and
+  `logs/speech-to-speech-{server,client}.log`; a voice test that didn't refresh them never
+  started the frontend.
 - **CI runs on Linux.** A test of Windows-only code must pin `sys.platform` to `win32` and fake
   `ctypes.windll` with `create=True` (see `tests/test_process_guard.py`), or it fails in CI only.
 - **Butler tests** turn off the narrator (`session._narrator.enable(False)`); a new fixture that

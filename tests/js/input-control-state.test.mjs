@@ -84,11 +84,12 @@ test("derived view exposes detector and external mute fail-closed states", () =>
     status: { mode: "brain", voiceMode: "wake_word", muted: true, inputControl: { muteReady: true, modeReady: false } },
   });
   assert.equal(modeSync.disabled, true);
-  assert.match(modeSync.text, /input mode synchronization is unconfirmed/i);
+  assert.match(modeSync.text, /voice frontend hasn't answered/i);
+  assert.ok(modeSync.text.includes(String.raw`scripts\start_voice.bat`));
 
   const mute = deriveInputControlView({
     status: { mode: "brain", voiceMode: "free_talk", muted: true, inputControl: { muteReady: false } },
   });
   assert.equal(mute.tone, "error");
-  assert.match(mute.text, /mute state is unconfirmed/i);
+  assert.match(mute.text, /hasn't confirmed the mute state/i);
 });
