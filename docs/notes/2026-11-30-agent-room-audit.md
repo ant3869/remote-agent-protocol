@@ -348,8 +348,9 @@ Managed launches only, for now (no attaching to open terminals).
     without a `list_agents` call. In real use the failed launch fails over to Hermes.
   - One run in three still declines the token-to-file request instead of starting it for
     confirmation.
-- **Slice 1 (direct address): built** apart from message fields and an `@` completion popup;
-  see the spec's status section.
+- **Slice 1 (direct address and message fields): built** apart from an `@` completion popup;
+  see the spec's status section. Released as 1.17.0. Next: Slice 2, see
+  `docs/notes/2026-12-01-agent-room-handoff.md`.
 
 ## 11. Housekeeping found
 

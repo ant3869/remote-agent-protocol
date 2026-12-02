@@ -6,6 +6,8 @@
     text_only: "Text only", queued: "Queued", playing: "Speaking", played: "Spoken",
     interrupted: "Interrupted", failed: "Speech failed", playback_unconfirmed: "Playback unconfirmed",
   };
+  // A request still waiting on its agent, or one that never reached it; replied needs no chip.
+  const requestLabels = { queued: "Queued", delivered: "Awaiting reply", failed: "Not delivered" };
   const statusLabels = {
     running: "Working", waiting: "Waiting", blocked: "Blocked", done: "Completed",
     failed: "Failed", timeout: "Timed out", cancelled: "Cancelled",
@@ -362,6 +364,9 @@
     const header = el("header", "conversation-header");
     header.append(el("strong", "conversation-name", historyEntryName(entry)));
     if (entry.result_kind) header.append(el("span", "conversation-state history-result", entry.result_kind));
+    if (entry.kind === "request" && requestLabels[entry.delivery]) {
+      header.append(el("span", "conversation-state conversation-delivery", requestLabels[entry.delivery]));
+    }
     if (entry.playback_state) {
       header.append(el("span", "conversation-state conversation-delivery", deliveryLabels[entry.playback_state] || entry.playback_state));
     }

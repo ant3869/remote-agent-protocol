@@ -307,6 +307,19 @@ class AgentConversationHub:
             return None
         return max(candidates, key=lambda task_id: self._tasks[task_id].updated_at)
 
+    def _answer_requests(self, task_id: str) -> str | None:
+        """Mark a task's delivered requests replied; return the latest one's id."""
+        request_ids = [
+            turn.turn_id
+            for turn in self._turns
+            if turn.task_id == task_id
+            and turn.kind is MessageKind.REQUEST
+            and turn.delivery is Delivery.DELIVERED
+        ]
+        for request_id in request_ids:
+            self._set_delivery(request_id, Delivery.REPLIED)
+        return request_ids[-1] if request_ids else None
+
     def _set_delivery(self, turn_id: str, delivery: Delivery) -> None:
         self._turns = [
             replace(turn, delivery=delivery) if turn.turn_id == turn_id else turn
@@ -770,15 +783,7 @@ class AgentConversationHub:
                     full_text = envelope.full_text
                     spoken_text = envelope.spoken_text
 
-            request_ids = [
-                turn.turn_id
-                for turn in self._turns
-                if turn.task_id == task.task_id
-                and turn.kind is MessageKind.REQUEST
-                and turn.delivery is Delivery.DELIVERED
-            ]
-            for request_id in request_ids:
-                self._set_delivery(request_id, Delivery.REPLIED)
+            reply_to = self._answer_requests(task.task_id)
             turn = ConversationTurn.new(
                 channel_id=channel.channel_id,
                 speaker_id=agent_id,
@@ -794,7 +799,7 @@ class AgentConversationHub:
                     "artifact_refs": list(task.artifact_refs),
                 },
                 recipients=("user",),
-                reply_to=request_ids[-1] if request_ids else None,
+                reply_to=reply_to,
                 kind=MessageKind.SEND,
                 delivery=Delivery.DELIVERED,
             )

@@ -10,6 +10,8 @@ see `docs/CHANGELOG.pipecat.md` and https://github.com/pipecat-ai/pipecat.
 
 ## [Unreleased]
 
+## [1.17.0] - 2026-12-01
+
 ### Added
 
 - Talking to an agent by name goes straight to it. "Codex, check the login
@@ -25,8 +27,9 @@ see `docs/CHANGELOG.pipecat.md` and https://github.com/pipecat-ai/pipecat.
   whether it arrived. The conversation history shows "You → codex" and
   "codex → You". A request to an agent is marked delivered once the agent
   has it, replied when its answer comes back (the answer links to it), or
-  failed if it never reached the agent. Saved conversations are upgraded on
-  first start; older messages count as answered.
+  failed if it never reached the agent; a request still waiting shows
+  "Awaiting reply", and one that never arrived shows "Not delivered". Saved
+  conversations are upgraded on first start; older messages count as answered.
 
 - When an agent can't take a task at all (out of quota, rate-limited, over
   capacity, signed out, no such model, or it never started), the Butler's

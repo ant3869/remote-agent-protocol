@@ -449,14 +449,25 @@ SearXNG) and `read_page` (`butler.WebLookup`) answer quick facts without an
 agent; `read_page` refuses non-public addresses, rechecking every redirect.
 Web text is untrusted, so once a web tool has run in a turn the loop narrows
 the remaining rounds to read-only tools: nothing a page says can start a task,
-switch a model, or write a memory until the user speaks again. Only the local time query and
-a yes/no to a held task bypass the model. Tool traffic is never persisted: history keeps the
+switch a model, or write a memory until the user speaks again. The local time query and
+a yes/no to a held task bypass the model, and so does a turn addressed to an agent by name
+("Codex, …", "ask Hermes to …", typed "@codex …"): `BrainSession._addressed_task` hands
+the user's own words to `start_task` directly, and the Butler model runs only to explain a
+held, refused or failed start. A turn that points back ("Codex, do it", "same thing") still
+goes to the model, which resolves it from history. Tool traffic is never persisted: history keeps the
 user's words and the final reply. If no endpoint can start the turn, it runs
 on the router path instead; if the model fails after a tool ran, the turn ends
 with the tools' own summaries rather than repeating side effects. A finished
 job reaches the Butler as the result of a synthetic `task_status` call, with
 only read-only tools offered, so an update is narrated from its data and can
 never start work by itself. Design: `docs/superpowers/specs/2026-09-26-tool-calling-butler-design.md`.
+Direct address: `docs/superpowers/specs/2026-11-30-direct-address-design.md`.
+
+Conversation hub turns are messages: each `ConversationTurn` records `recipients` (agent
+ids or `user`), `kind` (`send` | `request` | `mail`), `delivery` (`queued` → `delivered` →
+`replied` | `failed`) and `reply_to`. A dispatched user turn is a `request` that the
+agent's result answers; turns saved before these fields existed are backfilled by
+`conversation_hub/migrations.py` from their channel.
 
 **Auto-failover.** Before a finished job is announced,
 `ButlerToolbox.on_job_finished` checks whether it was its task's current attempt
