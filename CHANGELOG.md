@@ -10,6 +10,16 @@ see `docs/CHANGELOG.pipecat.md` and https://github.com/pipecat-ai/pipecat.
 
 ## [Unreleased]
 
+## [1.19.2] - 2026-12-02
+
+### Changed
+
+- The Butler now visibly looks concerned when his state or reply says he is:
+  his head drops and tilts, the hologram warms to amber, and every few seconds
+  he looks down or knits his brow. The expression frames alone were too subtle
+  to read at panel size. Good news lifts his chin with a half smile. The mood
+  eases in and out over about half a second.
+
 ## [1.19.1] - 2026-12-02
 
 ### Fixed

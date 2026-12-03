@@ -9,7 +9,7 @@ import {
   frameForState,
   frameUrls,
   preloadFrames,
-  reactionFrame,
+  moodFor,
 } from "../../remote_agent_protocol/web_app/avatar/frame-avatar-scene.js";
 
 
@@ -171,11 +171,14 @@ test("visual state names pass through, so the debug API can set them directly", 
 });
 
 
-test("concern and other strong emotions pick a mild reaction frame; neutral picks none", () => {
-  assert.equal(reactionFrame({ name: "concerned", intensity: 0.3 }), "confused");
-  assert.equal(reactionFrame({ name: "pleased", intensity: 0.45 }), "halfsmile");
-  assert.equal(reactionFrame({ name: "neutral", intensity: 0.2 }), null);
-  assert.equal(reactionFrame(undefined), null);
+test("concern shows strongly even from a faint hint; neutral shows nothing", () => {
+  const concern = moodFor({ name: "concerned", intensity: 0.3 });
+  assert.equal(concern.frame, "confused");
+  assert.ok(concern.strength >= 0.6, "a keyword-level hint must still read clearly");
+  assert.ok(concern.tilt < 0 && concern.drop > 0 && concern.tint, "concern lowers, tilts and tints the head");
+  assert.equal(moodFor({ name: "pleased", intensity: 0.45 }).frame, "halfsmile");
+  assert.equal(moodFor({ name: "neutral", intensity: 0.2 }), null);
+  assert.equal(moodFor(undefined), null);
 });
 
 
@@ -254,10 +257,11 @@ test("speaking without an envelope mouths the words of the reply", async (t) => 
 test("a concerned reply shows the reaction between syllables, one crisp frame per draw", async (t) => {
   const canvas = fakeBrowser(t);
   const drawn = [];
+  const fills = [];
   const context = canvas.getContext();
   context.drawImage = (image) => drawn.push(image.value);
   context.createLinearGradient = () => ({ addColorStop() {} });
-  context.fillRect = () => {};
+  context.fillRect = () => fills.push(String(context.fillStyle));
   let frameCallback = null;
   globalThis.requestAnimationFrame = (callback) => { frameCallback = callback; return 1; };
   globalThis.performance ??= { now: () => Date.now() };
@@ -283,6 +287,7 @@ test("a concerned reply shows the reaction between syllables, one crisp frame pe
   assert.equal(drawn.length, draws, "no frame is blended over another");
   assert.ok(names.includes("confused"), names.join(","));
   assert.ok(!names.includes("base"), "the rest pose carries the concern while he talks");
+  assert.ok(fills.some((style) => style.startsWith("rgba(255, 168, 64")), "concern warms the hologram");
 });
 
 

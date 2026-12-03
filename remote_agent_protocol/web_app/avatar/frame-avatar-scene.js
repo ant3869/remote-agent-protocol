@@ -14,10 +14,16 @@ const FRAME_LOAD_TIMEOUT_MS = 6000;
 // Every frame change is a hard cut: a cross-dissolve between two translucent
 // frames reads as a ghosted double exposure, and visemes change every ~80 ms.
 const POSE_SETTLE_MS = 240;
-// While he talks, a felt emotion shows in the frames between syllables.
-const REACTION_FRAMES = Object.freeze({
-  concerned: "confused", apologetic: "confused", error: "confused", pleased: "halfsmile",
+// The portrait's expressions are subtle at panel size, so a felt emotion also
+// moves the head and tints the hologram: concern drops and tilts the head and
+// warms him to amber; good news lifts the chin. `frame` replaces the resting
+// mouth between syllables and the held state frame.
+const CONCERN = Object.freeze({ frame: "confused", tilt: -2.6, drop: 6, tint: "255, 168, 64" });
+const MOODS = Object.freeze({
+  concerned: CONCERN, apologetic: CONCERN, error: CONCERN,
+  pleased: Object.freeze({ frame: "halfsmile", tilt: 0.9, drop: -3, tint: null }),
 });
+const MOOD_SETTLE_MS = 450;
 const MATERIALIZE_DURATIONS = [55, 55, 55, 55, 55, 72, 72, 72, 72, 72, 95, 110, 220];
 const FAILURE_DURATIONS = [80, 65, 65, 75, 70, 75, 80, 100, 650];
 
@@ -69,8 +75,12 @@ export function stateForResolved(state) {
   return Object.hasOwn(STATE_FRAMES, state) ? state : "idle";
 }
 
-export function reactionFrame(emotion) {
-  return REACTION_FRAMES[emotion?.name] || null;
+// Even a keyword-level hint (intensity 0.3) must read clearly, so strength floors at 0.6.
+export function moodFor(emotion) {
+  const mood = MOODS[emotion?.name];
+  if (!mood) return null;
+  const strength = Math.max(0.6, Math.min(1, (Number(emotion.intensity) || 0.5) * 2));
+  return { ...mood, strength };
 }
 
 export function frameForState(state) {
@@ -159,7 +169,9 @@ export async function createAvatarScene(host, settings, { frameSet = "butler" } 
   let visualState = "idle";
   let previousResolvedState = null;
   let currentFrame = "base";
-  let reaction = null;
+  let mood = null;
+  let moodLevel = 0; // eases toward mood.strength so the tilt and tint settle in
+  let moodLook = CONCERN; // the last mood shown, so it eases out instead of snapping off
   let effect = null;
   let blink = null;
   let nextBlinkAt = 0;
@@ -288,17 +300,21 @@ export async function createAvatarScene(host, settings, { frameSet = "butler" } 
   // glance or half smile keeps him present without implying a state change.
   const glanceFrame = (now) => {
     if (reducedMotion() || effect || blink) return null;
-    if (!glance && now >= nextGlanceAt && (visualState === "idle" || visualState === "listening")) {
-      const choices = visualState === "idle"
-        ? [["lookup", 900], ["lookdown", 750], ["halfsmile", 1400]]
-        : [["halfsmile", 1600]];
+    // A worried man looks away and knits his brow every few seconds.
+    const worried = Boolean(mood?.tint);
+    if (!glance && now >= nextGlanceAt && (worried || visualState === "idle" || visualState === "listening")) {
+      const choices = worried ? [["lookdown", 1100], ["angry", 750]]
+        : visualState === "idle"
+          ? [["lookup", 900], ["lookdown", 750], ["halfsmile", 1400]]
+          : [["halfsmile", 1600]];
       const [name, duration] = choices[Math.floor(Math.random() * choices.length)];
       glance = sequence([name], [duration], now);
     }
     const frame = activeSequenceFrame(glance, now);
     if (glance && !frame) {
       glance = null;
-      scheduleGlance(now);
+      if (worried) nextGlanceAt = now + randomBetween(2500, 5000);
+      else scheduleGlance(now);
     }
     return frame;
   };
@@ -321,9 +337,12 @@ export async function createAvatarScene(host, settings, { frameSet = "butler" } 
     }
     const blinking = blinkFrame(now);
     if (blinking) return blinking;
-    if (visualState !== "speaking") return glanceFrame(now) || frameForState(visualState);
+    if (visualState !== "speaking") {
+      const held = frameForState(visualState);
+      return glanceFrame(now) || (mood && held === "base" ? mood.frame : held);
+    }
     const mouth = speakingFrame(now);
-    return mouth === "base" && reaction ? reaction : mouth;
+    return mouth === "base" && mood ? mood.frame : mouth;
   };
 
   const speakingFrame = (now) => {
@@ -349,10 +368,25 @@ export async function createAvatarScene(host, settings, { frameSet = "butler" } 
       : visualState === "thinking" ? 0.6 + Math.sin(seconds * 0.9) * 0.35
         : Math.sin(seconds * 0.55) * 0.18;
     return {
-      y: Math.sin(seconds * Math.PI * 0.56) * 1.15 + nod * 1.8,
+      y: Math.sin(seconds * Math.PI * 0.56) * 1.15 + nod * 1.8 + moodLook.drop * moodLevel,
       scale: 1 + Math.sin(seconds * Math.PI * 0.48) * 0.0035,
-      angle: lean + nod * 0.25,
+      angle: lean + nod * 0.25 + moodLook.tilt * moodLevel,
     };
+  };
+
+  const settleMood = (dt) => {
+    if (mood) moodLook = mood;
+    const k = reducedMotion() ? 1 : 1 - Math.exp(-Math.max(0, dt) / MOOD_SETTLE_MS);
+    moodLevel += ((mood?.strength || 0) - moodLevel) * k;
+  };
+
+  const drawTint = () => {
+    if (!moodLook.tint || moodLevel < 0.01) return;
+    context.save();
+    context.globalCompositeOperation = "source-atop";
+    context.fillStyle = `rgba(${moodLook.tint}, ${(0.26 * moodLevel).toFixed(3)})`;
+    context.fillRect(0, 0, 512, 512);
+    context.restore();
   };
 
   // Ease toward the target pose so a state change (a listening tilt, say)
@@ -413,6 +447,7 @@ export async function createAvatarScene(host, settings, { frameSet = "butler" } 
     lastDrawAt = now;
     setFrame(desiredFrame(now));
     context.clearRect(0, 0, 512, 512);
+    settleMood(dt);
     const transform = motion(now, dt);
     if (visualState === "working" && currentFrame === "glow_eyes" && images.base && !reducedMotion() && !effect) {
       // The eyes glow in and out while he works rather than staring fixed.
@@ -422,7 +457,10 @@ export async function createAvatarScene(host, settings, { frameSet = "butler" } 
     } else {
       drawImage(currentFrame, 1, transform);
     }
-    if (!effect) drawSweep(now);
+    if (!effect) {
+      drawTint();
+      drawSweep(now);
+    }
     // The host paints a still portrait as a fallback until the canvas draws.
     // The frames are transparent around the figure, so once he moves that
     // portrait would show through as a second head; the canvas owns it now.
@@ -456,7 +494,7 @@ export async function createAvatarScene(host, settings, { frameSet = "butler" } 
     update(value) {
       runtime = value.runtime || {};
       followSpeech(runtime.speechId, runtime.speechText);
-      reaction = reactionFrame(value.resolved?.emotion);
+      mood = moodFor(value.resolved?.emotion);
       currentSettings = value.settings;
       const next = debugState || value.resolved?.state || "idle";
       enterState(next);
