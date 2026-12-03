@@ -43,7 +43,7 @@ export function resolveAvatarEmotion(runtime = {}, profile = {}, now = Date.now(
   const text = String(runtime.latestAssistantText || "").toLowerCase();
   if (/\b(?:sorry|apologize|apologies)\b/.test(text)) return biased({ name: "apologetic", intensity: 0.35 }, profile);
   if (/\b(?:uncertain|not sure|may be|might be)\b/.test(text)) return biased({ name: "confused", intensity: 0.25 }, profile);
-  if (/\b(?:warning|danger|failed|failure|problem)\b/.test(text)) return biased({ name: "concerned", intensity: 0.3 }, profile);
+  if (/\b(?:warning|danger|failed|failure|problem|afraid|unfortunately|urgent|overdue|overdrawn|past due)\b/.test(text)) return biased({ name: "concerned", intensity: 0.3 }, profile);
   return biased({ name: profile.defaultExpression || "neutral", intensity: 0.2 }, profile);
 }
 

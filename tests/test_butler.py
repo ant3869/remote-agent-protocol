@@ -499,6 +499,26 @@ async def test_a_reply_that_stays_empty_still_ends_the_turn_honestly():
 
 
 @pytest.mark.asyncio
+async def test_narration_after_the_first_spoken_line_is_not_spoken_again():
+    """jess_memory.json 2026-12-02 19:44: "I'll have Hermes triage your email for you.
+    I'll check your agents to arrange that email triage. OpenClaw's down, so I'll have
+    Hermes triage it instead. Underway, sir..." -- every tool round's preamble was spoken."""
+    bridge = FakeBridge()
+    box, _ = _toolbox(bridge, await _plane_with_recent_answers(), FakeDispatcher(bridge))
+    rounds = iter(
+        [
+            Call(("list_tasks", {}), text="I'll have Hermes do it."),
+            Call(("list_tasks", {}), text="I'll check your agents first."),
+            Say("Underway, sir."),
+        ]
+    )
+
+    reply = await _run_loop(FakeModel(lambda m, t: next(rounds)), box)
+
+    assert reply == "I'll have Hermes do it. Underway, sir."
+
+
+@pytest.mark.asyncio
 async def test_the_last_round_offers_no_tools_so_the_model_must_answer():
     bridge = FakeBridge()
     box, _ = _toolbox(bridge, await _plane_with_recent_answers(), FakeDispatcher(bridge))

@@ -186,6 +186,7 @@ class ButlerLoop:
         web_read = False
         results: list[dict] = []
         spoke = False
+        narrated = False
         last_char = ""
         endpoint_index = 0
         round_number = 0
@@ -197,11 +198,17 @@ class ButlerLoop:
             # A reasoning model can spend the whole cap thinking and stream
             # nothing; the one retry of an empty round gets twice the room.
             max_tokens = self._max_tokens * (2 if retried_empty else 1)
+            # Once "I'll have Hermes do it, sir." has been spoken, a later
+            # round's narration ("I'll check your agents...") just repeats it:
+            # hold that round's text and speak it only if it is the answer.
+            hold = narrated
             timeline.start("model", endpoint.label)
             try:
                 async for delta in self._stream_round(
                     endpoint, conversation, current, final_round, schemas, max_tokens
                 ):
+                    if hold:
+                        continue
                     # Text from an earlier round ("I'll check now, sir.") and
                     # this round's answer arrive as separate streams; keep a
                     # space between them so they don't run together.
@@ -245,8 +252,11 @@ class ButlerLoop:
                         if results
                         else "Sorry, I lost my train of thought."
                     )
+                elif hold:
+                    yield current.text if last_char.isspace() else " " + current.text.lstrip()
                 return
-            if current.text and not current.text[-1:].isspace():
+            narrated = narrated or bool(current.text.strip())
+            if not hold and current.text and not current.text[-1:].isspace():
                 # "I'll check now, sir." must be spoken now, not after the
                 # tools run: a sentence only counts as finished downstream
                 # once whitespace follows it.

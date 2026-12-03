@@ -9,7 +9,7 @@ import {
   frameForState,
   frameUrls,
   preloadFrames,
-  transitionMs,
+  reactionFrame,
 } from "../../remote_agent_protocol/web_app/avatar/frame-avatar-scene.js";
 
 
@@ -171,12 +171,11 @@ test("visual state names pass through, so the debug API can set them directly", 
 });
 
 
-test("portrait frames dissolve briefly; effect frames cut so no second head shows", () => {
-  assert.ok(transitionMs("oh", "open") <= 50);
-  assert.equal(transitionMs("base", "lookup"), transitionMs("e_sound", "oo"));
-  assert.equal(transitionMs("materialize_12", "materialize_13"), 0);
-  assert.equal(transitionMs("materialize_13", "smile"), 0);
-  assert.equal(transitionMs("base", "glitch_01"), 0);
+test("concern and other strong emotions pick a mild reaction frame; neutral picks none", () => {
+  assert.equal(reactionFrame({ name: "concerned", intensity: 0.3 }), "confused");
+  assert.equal(reactionFrame({ name: "pleased", intensity: 0.45 }), "halfsmile");
+  assert.equal(reactionFrame({ name: "neutral", intensity: 0.2 }), null);
+  assert.equal(reactionFrame(undefined), null);
 });
 
 
@@ -249,6 +248,41 @@ test("speaking without an envelope mouths the words of the reply", async (t) => 
   assert.ok(names.includes("oh"), names.join(","));
   assert.ok(names.includes("oo"), names.join(","));
   assert.ok(!names.includes("open"), "no syllable in the reply opens wide");
+});
+
+
+test("a concerned reply shows the reaction between syllables, one crisp frame per draw", async (t) => {
+  const canvas = fakeBrowser(t);
+  const drawn = [];
+  const context = canvas.getContext();
+  context.drawImage = (image) => drawn.push(image.value);
+  context.createLinearGradient = () => ({ addColorStop() {} });
+  context.fillRect = () => {};
+  let frameCallback = null;
+  globalThis.requestAnimationFrame = (callback) => { frameCallback = callback; return 1; };
+  globalThis.performance ??= { now: () => Date.now() };
+  const settings = { lipSync: false, effectiveReducedMotion: true };
+  const scene = await createAvatarScene(fakeHost(), settings);
+  scene.update({
+    runtime: { speaking: true, speechId: "m2", speechText: "I'm afraid it failed, sir. ".repeat(4) },
+    resolved: { state: "speaking", emotion: { name: "concerned", intensity: 0.3 } },
+    settings,
+  });
+
+  let now = performance.now();
+  let draws = 0;
+  for (let step = 0; step < 60; step += 1) {
+    now += 20;
+    const callback = frameCallback;
+    frameCallback = null;
+    if (callback) { callback(now); draws += 1; }
+  }
+  scene.dispose();
+
+  const names = drawn.map((url) => url.match(/\/(\w+)\.webp/)?.[1]);
+  assert.equal(drawn.length, draws, "no frame is blended over another");
+  assert.ok(names.includes("confused"), names.join(","));
+  assert.ok(!names.includes("base"), "the rest pose carries the concern while he talks");
 });
 
 

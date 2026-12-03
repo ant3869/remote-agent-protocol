@@ -26,13 +26,15 @@ class Say:
 
 @dataclass
 class Call:
-    """Call one or more tools, as ``(name, arguments)`` pairs."""
+    """Call one or more tools, as ``(name, arguments)`` pairs, after optional ``text``."""
 
     calls: tuple[tuple[str, dict], ...]
+    text: str = ""
 
-    def __init__(self, *calls: tuple[str, dict]):
-        """Hold the calls in order."""
+    def __init__(self, *calls: tuple[str, dict], text: str = ""):
+        """Hold the calls in order and the words streamed before them."""
         self.calls = calls
+        self.text = text
 
 
 @dataclass
@@ -76,7 +78,7 @@ def _chunks(decision: Say | Call) -> list[dict]:
             for part in (decision.text[:half], decision.text[half:])
             if part
         ]
-    chunks = []
+    chunks = [{"choices": [{"delta": {"content": decision.text}}]}] if decision.text else []
     for index, (name, args) in enumerate(decision.calls):
         raw = json.dumps(args)
         cut = len(raw) // 2

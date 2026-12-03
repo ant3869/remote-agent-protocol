@@ -10,6 +10,27 @@ see `docs/CHANGELOG.pipecat.md` and https://github.com/pipecat-ai/pipecat.
 
 ## [Unreleased]
 
+## [1.19.1] - 2026-12-02
+
+### Fixed
+
+- The Butler no longer announces the same delegation two or three times in one
+  turn. Once a tool round has said what he is doing, later rounds' narration
+  ("I'll check your agents...") is held back and only the final answer is
+  spoken.
+- The conversation transcript keeps following new messages when the live
+  activity panel below it grows, and scrolling another panel no longer stops
+  it following.
+- The Butler portrait cuts cleanly between frames instead of cross-dissolving,
+  which showed as a ghosted double exposure while he talked.
+
+### Changed
+
+- While speaking, the Butler shows a mild reaction between syllables when his
+  reply carries concern, an apology or a failure (a furrowed brow) or good news
+  (a half smile). More concern words ("afraid", "overdue", "past due",
+  "urgent") are recognized.
+
 ## [1.19.0] - 2026-12-02
 
 ### Added

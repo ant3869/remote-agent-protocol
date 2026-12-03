@@ -123,12 +123,18 @@
       return node;
     }
     function bottom() { const host = scrollHost(); return host.scrollHeight - host.scrollTop - host.clientHeight < 64; }
-    document.addEventListener("scroll", () => {
+    function pin() { const host = scrollHost(); host.scrollTop = host.scrollHeight; }
+    document.addEventListener("scroll", event => {
+      // Other panels scroll too; only the transcript's own scroller says where the reader is.
+      const host = scrollHost();
+      if (event.target !== host && !(event.target === document && host === document.scrollingElement)) return;
       wasAtBottom = bottom();
       if (wasAtBottom) newMessages.hidden = true;
     }, true);
+    // The log shrinks without scrolling when the panels below it grow; stay pinned through it.
+    if (window.ResizeObserver) new ResizeObserver(() => { if (wasAtBottom) pin(); }).observe(log);
     newMessages.addEventListener("click", () => {
-      const host = scrollHost(); host.scrollTop = host.scrollHeight; wasAtBottom = true; newMessages.hidden = true;
+      pin(); wasAtBottom = true; newMessages.hidden = true;
     });
     function button(label, action, key = label, icon = null) {
       const node = el("button", `conversation-action${icon ? " icon-only" : ""}`, icon ? null : label);
@@ -316,7 +322,7 @@
           log.append(el("div", "empty-state", "Conversation is ready. Speak or type a message."));
           wasAtBottom = true; newMessages.hidden = true; return;
         }
-        if (follow) { const currentHost = scrollHost(); currentHost.scrollTop = currentHost.scrollHeight; newMessages.hidden = true; }
+        if (follow) { pin(); newMessages.hidden = true; }
         else {
           host.scrollTop = top;
           const retained = nodes.get(anchorKey)?.node;

@@ -22,7 +22,7 @@ This module defines:
 
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass
 
 from remote_agent_protocol import config as cfg
 from remote_agent_protocol import intent_router, voice_commands

@@ -11,11 +11,13 @@ export const FRAME_SETS = Object.freeze({
 const ASSET_BASE = FRAME_SETS.butler.base;
 const ASSET_REVISION = FRAME_SETS.butler.revision;
 const FRAME_LOAD_TIMEOUT_MS = 6000;
-// Portrait frames share one registration, so a short dissolve only softens
-// the cut. Materialize/glitch frames are a flipbook whose head moves between
-// frames: blending those shows two heads, so they cut.
-const FRAME_FADE_MS = 45;
+// Every frame change is a hard cut: a cross-dissolve between two translucent
+// frames reads as a ghosted double exposure, and visemes change every ~80 ms.
 const POSE_SETTLE_MS = 240;
+// While he talks, a felt emotion shows in the frames between syllables.
+const REACTION_FRAMES = Object.freeze({
+  concerned: "confused", apologetic: "confused", error: "confused", pleased: "halfsmile",
+});
 const MATERIALIZE_DURATIONS = [55, 55, 55, 55, 55, 72, 72, 72, 72, 72, 95, 110, 220];
 const FAILURE_DURATIONS = [80, 65, 65, 75, 70, 75, 80, 100, 650];
 
@@ -67,10 +69,8 @@ export function stateForResolved(state) {
   return Object.hasOwn(STATE_FRAMES, state) ? state : "idle";
 }
 
-const isEffectFrame = (name) => /^(materialize|glitch)_/.test(name);
-
-export function transitionMs(previous, next) {
-  return isEffectFrame(previous) || isEffectFrame(next) ? 0 : FRAME_FADE_MS;
+export function reactionFrame(emotion) {
+  return REACTION_FRAMES[emotion?.name] || null;
 }
 
 export function frameForState(state) {
@@ -159,8 +159,7 @@ export async function createAvatarScene(host, settings, { frameSet = "butler" } 
   let visualState = "idle";
   let previousResolvedState = null;
   let currentFrame = "base";
-  let previousFrame = "base";
-  let frameChangedAt = performance.now();
+  let reaction = null;
   let effect = null;
   let blink = null;
   let nextBlinkAt = 0;
@@ -323,6 +322,11 @@ export async function createAvatarScene(host, settings, { frameSet = "butler" } 
     const blinking = blinkFrame(now);
     if (blinking) return blinking;
     if (visualState !== "speaking") return glanceFrame(now) || frameForState(visualState);
+    const mouth = speakingFrame(now);
+    return mouth === "base" && reaction ? reaction : mouth;
+  };
+
+  const speakingFrame = (now) => {
     if (debugLevel !== null) return frameForLevel(debugLevel);
     if (now - audioAt < 350) return track.frame(now, audioLevel) ?? frameForLevel(audioLevel);
     // No envelope from the voice frontend: walk the words at a speaking pace.
@@ -330,11 +334,8 @@ export async function createAvatarScene(host, settings, { frameSet = "butler" } 
     return track.frame(now, 0.5) ?? fallbackViseme(now);
   };
 
-  const setFrame = (name, now) => {
-    if (!images[name] || name === currentFrame) return;
-    previousFrame = currentFrame;
-    currentFrame = name;
-    frameChangedAt = now;
+  const setFrame = (name) => {
+    if (images[name]) currentFrame = name;
   };
 
   const targetPose = (now) => {
@@ -410,19 +411,16 @@ export async function createAvatarScene(host, settings, { frameSet = "butler" } 
     if (disposed || !visible || document.hidden) return;
     const dt = lastDrawAt ? now - lastDrawAt : 0;
     lastDrawAt = now;
-    setFrame(desiredFrame(now), now);
+    setFrame(desiredFrame(now));
     context.clearRect(0, 0, 512, 512);
     const transform = motion(now, dt);
-    const fade = transitionMs(previousFrame, currentFrame);
-    const transition = reducedMotion() || fade <= 0 ? 1 : Math.min(1, (now - frameChangedAt) / fade);
-    if (transition < 1) drawImage(previousFrame, 1 - transition, transform);
     if (visualState === "working" && currentFrame === "glow_eyes" && images.base && !reducedMotion() && !effect) {
       // The eyes glow in and out while he works rather than staring fixed.
       const pulse = 0.55 + 0.45 * (0.5 + 0.5 * Math.sin(now / 1000 * Math.PI * 0.8));
-      drawImage("base", transition, transform);
-      drawImage("glow_eyes", transition * pulse, transform);
+      drawImage("base", 1, transform);
+      drawImage("glow_eyes", pulse, transform);
     } else {
-      drawImage(currentFrame, transition, transform);
+      drawImage(currentFrame, 1, transform);
     }
     if (!effect) drawSweep(now);
     // The host paints a still portrait as a fallback until the canvas draws.
@@ -458,6 +456,7 @@ export async function createAvatarScene(host, settings, { frameSet = "butler" } 
     update(value) {
       runtime = value.runtime || {};
       followSpeech(runtime.speechId, runtime.speechText);
+      reaction = reactionFrame(value.resolved?.emotion);
       currentSettings = value.settings;
       const next = debugState || value.resolved?.state || "idle";
       enterState(next);
@@ -472,7 +471,7 @@ export async function createAvatarScene(host, settings, { frameSet = "butler" } 
         animationFrame = 0;
       }
       if (visible) {
-        setFrame(desiredFrame(performance.now()), performance.now());
+        setFrame(desiredFrame(performance.now()));
         scheduleDraw();
       }
     },
