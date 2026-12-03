@@ -496,20 +496,10 @@ class ButlerToolbox:
     # -- tools -----------------------------------------------------------------
 
     async def _tool_list_agents(self) -> dict:
-        results = await self._control_plane.list_agents(refresh=False)
-        rows = [(name, agent_status.control_summary(name, snap)) for name, snap in results.items()]
-        known = set(results)
-        rows.extend(
-            (name, f"{name}: configured, no recorded state")
-            for name in self._bridge.backend_names()
-            if name not in known
+        records = self._track_record.records() if self._track_record is not None else None
+        lines = await agent_status.roster(
+            self._control_plane, self._bridge.backend_names(), records
         )
-        records = self._track_record.records() if self._track_record is not None else {}
-        now = datetime.now(UTC)
-        lines = [
-            f"{row}; record: {records[name].line(now)}" if name in records else row
-            for name, row in rows
-        ]
         return {"agents": lines, "summary": "; ".join(lines) or "No agents are configured."}
 
     async def _tool_check_agents(self, agents: list[str] | None = None) -> dict:

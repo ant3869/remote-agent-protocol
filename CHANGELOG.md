@@ -10,6 +10,17 @@ see `docs/CHANGELOG.pipecat.md` and https://github.com/pipecat-ai/pipecat.
 
 ## [Unreleased]
 
+## [1.20.0] - 2026-12-03
+
+### Added
+
+- Agents in the room can see who else is available (`room_members`): the same health, load and
+  track record the Butler sees.
+- Agents can hand part of their task to a peer (`room_delegate`). The same chain limits,
+  elevated-agent rules and confirmation refusals apply as for room messages, plus the session's
+  usual per-agent caps. The work runs in the delegator's folder, and its result comes back as a
+  room reply.
+
 ## [1.19.2] - 2026-12-02
 
 ### Changed

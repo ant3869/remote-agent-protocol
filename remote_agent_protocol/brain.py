@@ -215,8 +215,16 @@ class BrainSession:
         # reads the same staleness view the control plane just wrote. This is
         # the same hub instance full voice mode builds (same store path), so
         # switching RAP_MODE between restarts never forks conversation state.
+        self._track_record = TrackRecord(
+            history_source(cfg.AGENT_HISTORY_FILE, cfg.AGENT_HISTORY_MAX),
+            half_life_days=cfg.AGENT_TRACK_RECORD_HALF_LIFE_DAYS,
+        )
         self._conversation_hub = build_app_conversation_hub(
-            self._bridge, agent_registry, self._on_agent_event
+            self._bridge,
+            agent_registry,
+            self._on_agent_event,
+            room_members=self._room_members,
+            room_admit=lambda agent, task: self._gate_dispatch(agent, task),
         )
         self._pending_routing_source: str | None = None
         # A bare correction such as "check again" is meaningful only after a
@@ -283,10 +291,7 @@ class BrainSession:
                 else None
             ),
             announce_checks=self._announce_check_results,
-            track_record=TrackRecord(
-                history_source(cfg.AGENT_HISTORY_FILE, cfg.AGENT_HISTORY_MAX),
-                half_life_days=cfg.AGENT_TRACK_RECORD_HALF_LIFE_DAYS,
-            ),
+            track_record=self._track_record,
             auto_failovers=cfg.BUTLER_MAX_AUTO_FAILOVERS if cfg.BUTLER_AUTO_FAILOVER else 0,
             elevated=cfg.AGENT_ELEVATED_BACKENDS,
         )
@@ -971,6 +976,12 @@ class BrainSession:
             self._orchestrator.set_persona_mode(persona, mode)
         except ValueError as exc:
             logger.warning(str(exc))
+
+    async def _room_members(self) -> list[str]:
+        """What the room's ``room_members`` tool answers: the same evidence as list_agents."""
+        return await agent_status.roster(
+            self._control_plane, self._bridge.backend_names(), self._track_record.records()
+        )
 
     def _gate_dispatch(self, agent: str, task: str, structured=None) -> str | None:
         """Global/per-harness concurrency + duplicate-task admission.

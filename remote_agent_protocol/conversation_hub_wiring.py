@@ -9,7 +9,7 @@ at the same file (see Task 8's construction ruling).
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Awaitable, Callable, Mapping
 
 from remote_agent_protocol import agent_bridge
 from remote_agent_protocol import config as cfg
@@ -28,11 +28,15 @@ def build_app_conversation_hub(
     *,
     backends: Mapping[str, object] | None = None,
     machines: Mapping[str, str] | None = None,
+    room_members: Callable[[], Awaitable[list[str]]] | None = None,
+    room_admit: Callable[[str, str], str | None] | None = None,
 ) -> AgentConversationHub:
     """Build the hub for one session, sharing the control plane's registry.
 
     ``backends``/``machines`` default to the configured agent backends and
     machine map; callers pass them through explicitly only in tests.
+    ``room_members``/``room_admit`` back the room's ``room_members`` and
+    ``room_delegate`` tools (see ``RoomTools``).
     """
     adapters = build_adapters(
         bridge,
@@ -56,5 +60,6 @@ def build_app_conversation_hub(
         on_event=on_event,
     )
     # The bridge owns the room server; the room's turns live in this hub.
-    bridge.set_room_handler(RoomTools(bridge, hub))
+    tools = RoomTools(bridge, hub, members=room_members, admit=room_admit)
+    bridge.set_room_handler(tools, on_job_finished=tools.job_finished)
     return hub

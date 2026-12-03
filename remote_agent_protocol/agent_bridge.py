@@ -1365,6 +1365,7 @@ class AgentBridge:
         self._public_work_since_idle = False
         self._room: room.RoomServer | None = None
         self._room_handler: room.ToolHandler | None = None
+        self._room_job_finished: Callable[[AgentJob], Awaitable[object]] | None = None
         self._room_lock = asyncio.Lock()
         self._room_unavailable = False
         for agent, provider in (default_model_targets or {}).items():
@@ -1702,9 +1703,18 @@ class AgentBridge:
                 f"turns (job {job.job_id}) -- starting a fresh session to bound latency."
             )
 
-    def set_room_handler(self, handler: room.ToolHandler) -> None:
-        """Answer the room's tool calls with ``handler``; set it before the first job."""
+    def set_room_handler(
+        self,
+        handler: room.ToolHandler,
+        on_job_finished: Callable[[AgentJob], Awaitable[object]] | None = None,
+    ) -> None:
+        """Answer the room's tool calls with ``handler``; set it before the first job.
+
+        ``on_job_finished`` hears every terminal job, so the room can post a delegated
+        job's result back to the agent that handed it on.
+        """
         self._room_handler = handler
+        self._room_job_finished = on_job_finished
 
     def report_status(self, job_id: str, status: dict) -> bool:
         """Apply a status a job reported through the room, vetted like a status marker line.
@@ -2463,6 +2473,11 @@ class AgentBridge:
         """Run best-effort persistence and voice callbacks for terminal jobs."""
         # First, because another agent is blocked polling for this answer.
         await self._answer_consult(job)
+        if self._room_job_finished is not None:
+            try:
+                await self._room_job_finished(job)
+            except Exception as e:  # the room must never hold up announcing a job
+                logger.warning(f"room on_job_finished raised: {e}")
         if job.internal:
             return
         if self._commons_enabled:

@@ -50,25 +50,26 @@ hand: Hermes asks Code Puppy something with `room_send(kind=request)` and Code P
 with `room_reply`. OpenClaw is still blocked on the jax session; ask Ant before touching
 OpenClaw's config.
 
-### Step 4: `room_members` and `room_delegate`
+### Step 4: done (2026-12-03)
 
-- `room_members`: reuse the evidence behind Butler's `list_agents`
-  (`butler/tools.py:498`, `_tool_list_agents`): name, reach, health, busy and track record.
-  List no capability without evidence.
-- `room_delegate(to, instructions, subject, reply_to?)`: go through
-  `ButlerToolbox._tool_start_task` (`butler/tools.py:562`) or the same admission path, so
-  per-harness caps, failover and the confirmation gate apply. Reuse `RoomTools._chain_refusal`
-  and `_refuse` for the chain, elevated and injection rules. The delegated task inherits the
-  delegator's workspace scope. Post the result to the delegator as a room reply.
-  - `RoomTools` has no toolbox reference today. Pass one in where `build_app_conversation_hub`
-    builds it, or pass a narrower start function. Don't import Butler into `room_tools.py`
-    top-level if that creates a cycle.
+- `room_members` answers with `agent_status_reporting.roster`, which `ButlerToolbox._tool_list_agents`
+  now shares. Session and brain pass it in as `build_app_conversation_hub(room_members=...)`.
+- `room_delegate` runs the `room_send` refusals, then the session's `_gate_dispatch`
+  (`room_admit=`). It starts the job through the bridge one level deeper in the chain, with
+  `cwd=` the delegator's. It does not go through `ButlerToolbox.start_task`, which would put peer
+  work in the Butler's ledger and announcements and would hold confirmations for Ant. A
+  confirmation-word task is refused instead.
+- The result comes back through `AgentBridge.set_room_handler(..., on_job_finished=)`:
+  `RoomTools.job_finished` posts it as a queued reply to the delegator unless the delegate
+  already called `room_reply`.
+- Silence check: room turns reach `session._on_agent_event` and `brain` as `agent_conversation`
+  events, and only `BUTLER_INTERVENTION_STARTED` is spoken. Peer turns are silent today.
 
 ### Step 5: silence and provenance
 
-- Peer turns are never spoken. A turn is spoken only when `recipients` includes Ant or it
-  holds work for his confirmation. Check that neither `session.py` nor `brain.py` reads the
-  `room` channel into speech today, then add the Ant-addressed path.
+- Peer turns are never spoken (verified, see step 4). Still to add: speak a turn when
+  `recipients` includes Ant or it holds work for his confirmation. The `ROOM_TURN` event
+  carries no text, so read the turn from `hub.turns(ROOM_CHANNEL_ID)`.
 - History panel: subscribe to `ROOM_TURN` in `web_gui.py` and show the room turns with a
   provenance line (job id, agent, and `metadata["refused"]` when refused) in `web_app/`.
 

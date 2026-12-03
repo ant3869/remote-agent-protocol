@@ -61,6 +61,7 @@ from remote_agent_protocol import (
 )
 from remote_agent_protocol import config as cfg
 from remote_agent_protocol import personas as persona_catalog
+from remote_agent_protocol.butler.track_record import TrackRecord, history_source
 from remote_agent_protocol.control_plane import AgentControlPlane, AgentRegistry
 from remote_agent_protocol.control_plane.adapters.base import AgentTask
 from remote_agent_protocol.control_plane.adapters.factory import build_adapters
@@ -193,8 +194,16 @@ class VoiceSession:
         # The AgentConversationHub shares this exact AgentRegistry instance
         # (not a second one at the same path) so its evidence-based selector
         # reads the same staleness view the control plane just wrote.
+        self._track_record = TrackRecord(
+            history_source(cfg.AGENT_HISTORY_FILE, cfg.AGENT_HISTORY_MAX),
+            half_life_days=cfg.AGENT_TRACK_RECORD_HALF_LIFE_DAYS,
+        )
         self._conversation_hub = build_app_conversation_hub(
-            self._bridge, agent_registry, self._on_agent_event
+            self._bridge,
+            agent_registry,
+            self._on_agent_event,
+            room_members=self._room_members,
+            room_admit=lambda agent, task: self._gate_dispatch(agent, task),
         )
         self._pending_routing_source: str | None = None
         # job_id -> (channel_id, task_id) for every dispatch routed through
@@ -1154,6 +1163,12 @@ class VoiceSession:
                     ),
                 }
             )
+
+    async def _room_members(self) -> list[str]:
+        """What the room's ``room_members`` tool answers: the same evidence as list_agents."""
+        return await agent_status.roster(
+            self._control_plane, self._bridge.backend_names(), self._track_record.records()
+        )
 
     def _gate_dispatch(self, agent: str, task: str, structured=None) -> str | None:
         """Global/per-harness concurrency + duplicate-task admission.

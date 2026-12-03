@@ -16,6 +16,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Awaitable, Callable, Mapping
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
 from remote_agent_protocol.control_plane.models import (
     AgentSnapshot,
@@ -345,3 +346,23 @@ def format_diagnostic(rows: list[str], missing: str | None) -> str:
         f"[Agent diagnostic: {listed}. {DIAGNOSTIC_LIMITATION} "
         "Answer from this; do not start any new work.]"
     )
+
+
+async def roster(
+    control_plane, names: list[str], records: Mapping[str, Any] | None = None
+) -> list[str]:
+    """One evidence line per configured agent, with its track record when known.
+
+    ``records`` maps agent -> ``butler.track_record.AgentRecord``; None shows none.
+    """
+    results = await control_plane.list_agents(refresh=False)
+    rows = [(name, control_summary(name, snap)) for name, snap in results.items()]
+    rows.extend(
+        (name, f"{name}: configured, no recorded state") for name in names if name not in results
+    )
+    records = records or {}
+    now = datetime.now(UTC)
+    return [
+        f"{row}; record: {records[name].line(now)}" if name in records else row
+        for name, row in rows
+    ]

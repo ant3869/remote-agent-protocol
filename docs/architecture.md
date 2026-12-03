@@ -648,7 +648,16 @@ calls and keeps messages as turns in the conversation hub's own `room`
 channel, apart from the agents' channels, so peer text never enters Ant's
 conversation context. `room_send` applies the same kind of structural limits
 as consults, with their own settings (`AGENT_DELEGATE_MAX_DEPTH`,
-`AGENT_DELEGATE_BUDGET`). Design and build order:
+`AGENT_DELEGATE_BUDGET`). `room_members` answers with the same evidence lines
+as the Butler's `list_agents` (`agent_status_reporting.roster`).
+`room_delegate` hands real work to a peer: the chain, elevated and
+confirmation-word refusals apply as for `room_send`, then the session's own
+dispatch admission (`_gate_dispatch`: per-harness caps, duplicates). The
+delegated job runs in the delegator's working directory. When it ends, its
+result is posted back as a room reply to the delegator unless it already
+replied. That result arrives through the bridge's `on_job_finished` room hook.
+Room turns are never spoken: they reach the session as `agent_conversation`
+events, and only the Butler intervention event is narrated. Design and build order:
 `docs/superpowers/specs/2026-12-01-room-mcp-server-design.md`.
 
 In brain mode, a turn that already dispatched deterministically -- a routed

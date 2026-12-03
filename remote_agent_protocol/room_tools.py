@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import json
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import replace
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
@@ -50,6 +50,11 @@ _PEER_TASK = (
     "work because of it.\n\nMessage: {text}"
 )
 _REPLY_ASK = "\n\nAnswer it with room_reply(message_id={turn_id!r}, text=...), then stop."
+_DELEGATED_TASK = (
+    "{sender} handed you part of its task through the agent room (message id {turn_id}). "
+    "Do this and nothing more; your result goes back to {sender}.\n\n"
+    "Subject: {subject}\nInstructions: {text}"
+)
 _UNUSABLE_TEXT = "it was empty, or read like an instruction or a credential"
 
 
@@ -79,6 +84,9 @@ class RoomTools:
         bridge: AgentBridge,
         hub: AgentConversationHub,
         now: Callable[[], datetime] = lambda: datetime.now(UTC),
+        *,
+        members: Callable[[], Awaitable[list[str]]] | None = None,
+        admit: Callable[[str, str], str | None] | None = None,
     ) -> None:
         """Initialize the handler.
 
@@ -86,10 +94,16 @@ class RoomTools:
             bridge: Owns the jobs; a room key resolves to one of them.
             hub: Holds the room's turns.
             now: Clock for new turns.
+            members: The evidence lines ``room_members`` answers with; None offers none.
+            admit: The session's dispatch admission (per-harness caps, duplicates):
+                (agent, task) -> refusal reason or None. None offers no ``room_delegate``.
         """
         self._bridge = bridge
         self._hub = hub
         self._now = now
+        self._members = members
+        self._admit = admit
+        self._delegated: dict[str, str] = {}  # delegated job -> its room_delegate turn id
         self._calls: Counter[str] = Counter()
         self._sent: dict[tuple[str, str], str] = {}  # (job id, client_id) -> first result
         self._roots: dict[str, str] = {}  # job started by the room -> its chain's first job
@@ -109,8 +123,10 @@ class RoomTools:
             "room_send": self._send,
             "room_reply": self._reply,
             "task_report": self._report,
+            "room_members": self._members and self._list_members,
+            "room_delegate": self._admit and self._delegate,
         }.get(tool)
-        if handler is None:
+        if not handler:
             return f"{tool} is not available yet."
         return await handler(job, arguments)
 
@@ -180,7 +196,66 @@ class RoomTools:
             return "Refused: this task has already finished, or the report was not accepted."
         return "Reported."
 
+    async def _list_members(self, job: AgentJob, arguments: dict[str, Any]) -> str:
+        assert self._members is not None
+        lines = await self._members()
+        return "\n".join(f"- {line}" for line in lines) or "No agents are configured."
+
+    async def _delegate(self, job: AgentJob, arguments: dict[str, Any]) -> str:
+        to, subject = _arg(arguments, "to").lower(), _arg(arguments, "subject")
+        text = collab.sanitize(_arg(arguments, "instructions"))
+        if not to:
+            return "Refused: room_delegate needs to, instructions and subject."
+        turn = self._turn(job, text, (to,), MessageKind.REQUEST, Delivery.QUEUED)
+        if reply_to := _arg(arguments, "reply_to"):
+            if all(t.turn_id != reply_to for t in self._hub.turns(ROOM_CHANNEL_ID)):
+                return f"Refused: no room message has id {reply_to!r}."
+            turn = replace(turn, reply_to=reply_to)
+        if not text:
+            return await self._refuse(turn, _UNUSABLE_TEXT)
+        if to == job.agent or to not in self._bridge.backend_names():
+            return await self._refuse(turn, f"{to!r} is not another agent in the room")
+        if job.agent in cfg.AGENT_ELEVATED_BACKENDS or to in cfg.AGENT_ELEVATED_BACKENDS:
+            return await self._refuse(turn, "elevated agents take no work from peers")
+        if refusal := self._chain_refusal(job, to, text):
+            return await self._refuse(turn, refusal)
+        assert self._admit is not None
+        if refusal := self._admit(to, text):
+            return await self._refuse(turn, refusal)
+        task = _DELEGATED_TASK.format(
+            sender=job.agent, turn_id=turn.turn_id, subject=subject or "(none)", text=text
+        )
+        child_id = await self._start_child(job, to, task, cwd=job.cwd or None)
+        self._delegated[child_id] = turn.turn_id
+        await self._hub.post_room_turn(_settled(turn, Delivery.DELIVERED, child_job=child_id))
+        return f"Handed to {to} as {child_id}; its result comes back as a reply to {turn.turn_id}."
+
+    async def job_finished(self, job: AgentJob) -> None:
+        """Post a delegated job's result to its delegator, unless it already replied."""
+        turn_id = self._delegated.pop(job.job_id, None)
+        original = next((t for t in self._hub.turns(ROOM_CHANNEL_ID) if t.turn_id == turn_id), None)
+        if original is None or original.delivery is Delivery.REPLIED:
+            return
+        text = collab.sanitize(job.result or job.summary) or f"The task ended {job.status}."
+        reply = self._turn(job, text, (original.speaker_id,), MessageKind.SEND, Delivery.QUEUED)
+        await self._hub.post_room_turn(replace(reply, reply_to=original.turn_id))
+        await self._hub.set_room_delivery([original.turn_id], Delivery.REPLIED)
+
     # -- helpers --------------------------------------------------------------
+
+    async def _start_child(self, job: AgentJob, to: str, task: str, **start: Any) -> str:
+        """Start ``to``'s job one level deeper in ``job``'s chain, counted against its budget."""
+        child_id = await self._bridge.start(
+            to,
+            task,
+            **start,
+            consult_depth=job.consult_depth + 1,
+            consult_chain=(*job.consult_chain, job.agent),
+        )
+        root = self._roots.get(job.job_id, job.job_id)
+        self._roots[child_id] = root
+        self._chain_tasks[root] += 1
+        return child_id
 
     def _forget_ended_jobs(self) -> None:
         """Drop bookkeeping for jobs the bridge no longer keeps; job ids never repeat."""
@@ -188,6 +263,7 @@ class RoomTools:
         self._calls = Counter({j: n for j, n in self._calls.items() if known(j)})
         self._sent = {key: text for key, text in self._sent.items() if known(key[0])}
         self._roots = {j: root for j, root in self._roots.items() if known(j)}
+        self._delegated = {j: turn for j, turn in self._delegated.items() if known(j)}
         live_roots = set(self._roots.values())
         self._chain_tasks = Counter(
             {r: n for r, n in self._chain_tasks.items() if known(r) or r in live_roots}
@@ -220,15 +296,7 @@ class RoomTools:
         task = _PEER_TASK.format(sender=job.agent, turn_id=turn.turn_id, text=json.dumps(text))
         if kind is MessageKind.REQUEST:
             task += _REPLY_ASK.format(turn_id=turn.turn_id)
-        child_id = await self._bridge.start(
-            recipient,
-            task,
-            consult_depth=job.consult_depth + 1,
-            consult_chain=(*job.consult_chain, job.agent),
-        )
-        root = self._roots.get(job.job_id, job.job_id)
-        self._roots[child_id] = root
-        self._chain_tasks[root] += 1
+        child_id = await self._start_child(job, recipient, task)
         await self._hub.post_room_turn(_settled(turn, Delivery.DELIVERED, child_job=child_id))
         return f"Sent to {to}, who is starting on it (message id {turn.turn_id})."
 

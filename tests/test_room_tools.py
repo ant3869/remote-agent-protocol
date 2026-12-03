@@ -233,7 +233,12 @@ async def test_a_job_reports_done_through_the_room(tmp_path, monkeypatch):
     bridge = agent_bridge.AgentBridge(
         {"a": [sys.executable, "-u", "-c", script]}, lambda _e: None, kill_grace_secs=0.5
     )
-    bridge.set_room_handler(room_tools.RoomTools(bridge, _hub(tmp_path)))
+    finished = []
+
+    async def on_finished(job):
+        finished.append(job.job_id)
+
+    bridge.set_room_handler(room_tools.RoomTools(bridge, _hub(tmp_path)), on_finished)
     job_id = await bridge.start("a", "do it")
     for _ in range(200):
         if bridge.get(job_id).status in (agent_bridge.STATUS_DONE, agent_bridge.STATUS_FAILED):
@@ -244,3 +249,88 @@ async def test_a_job_reports_done_through_the_room(tmp_path, monkeypatch):
     job = bridge.get(job_id)
     assert job.status == "done" and job.summary == "reported via room", job.lines
     assert "Reported." in job.lines
+    assert finished == [job_id]
+
+
+def _delegate(to, instructions, subject="part", **extra):
+    return {"to": to, "instructions": instructions, "subject": subject, **extra}
+
+
+@pytest.fixture
+def staffed_room(room):
+    tools, bridge, hub = room
+    refusals = {}
+
+    async def members():
+        return ["hermes: ready", "code-puppy: ready; record: 3 of 3 succeeded"]
+
+    staffed = room_tools.RoomTools(
+        bridge, hub, members=members, admit=lambda agent, task: refusals.get(agent)
+    )
+    return staffed, bridge, hub, refusals
+
+
+@pytest.mark.asyncio
+async def test_members_and_delegate_are_offered_only_when_wired(room):
+    tools, bridge, _ = room
+    assert "not available" in await tools("job-1", "room_members", {})
+    assert "not available" in await tools("job-1", "room_delegate", _delegate("code-puppy", "x"))
+    assert bridge.started == []
+
+
+@pytest.mark.asyncio
+async def test_room_members_lists_the_evidence_lines(staffed_room):
+    tools, *_ = staffed_room
+    assert await tools("job-1", "room_members", {}) == (
+        "- hermes: ready\n- code-puppy: ready; record: 3 of 3 succeeded"
+    )
+
+
+@pytest.mark.asyncio
+async def test_a_delegation_runs_in_the_delegators_workspace_and_its_result_comes_back(
+    staffed_room,
+):
+    tools, bridge, hub, _ = staffed_room
+    bridge.jobs["job-1"].cwd = "C:/work/site"
+    reply = await tools("job-1", "room_delegate", _delegate("code-puppy", "Run the linter."))
+    assert reply.startswith("Handed to code-puppy as job-child-1")
+    [(agent, task, kwargs)] = bridge.started
+    assert agent == "code-puppy" and "Run the linter." in task and "Subject: part" in task
+    assert kwargs == {"cwd": "C:/work/site", "consult_depth": 1, "consult_chain": ("hermes",)}
+    child = bridge.get("job-child-1")
+    child.status, child.result = "done", "Lint is clean."
+    await tools.job_finished(child)
+    request, result = _room(hub)
+    assert request.delivery is Delivery.REPLIED and request.metadata["child_job"] == "job-child-1"
+    assert result.reply_to == request.turn_id and result.recipients == ("hermes",)
+    assert result.full_text == "Lint is clean." and result.delivery is Delivery.QUEUED
+    await tools.job_finished(child)  # a second finish posts nothing more
+    assert len(_room(hub)) == 2
+
+
+@pytest.mark.asyncio
+async def test_a_delegate_that_already_replied_gets_no_second_reply(staffed_room):
+    tools, bridge, hub, _ = staffed_room
+    await tools("job-1", "room_delegate", _delegate("code-puppy", "Count the files."))
+    request_id = _room(hub)[0].turn_id
+    await tools("job-child-1", "room_reply", {"message_id": request_id, "text": "12"})
+    await tools.job_finished(bridge.get("job-child-1"))
+    assert [t.full_text for t in _room(hub)][1:] == ["12"]
+
+
+@pytest.mark.asyncio
+async def test_delegation_obeys_admission_chain_and_confirmation_rules(staffed_room):
+    tools, bridge, hub, refusals = staffed_room
+    refusals["code-puppy"] = "code-puppy is at its limit"
+    assert "at its limit" in await tools("job-1", "room_delegate", _delegate("code-puppy", "x y"))
+    assert "elevated" in await tools("job-1", "room_delegate", _delegate("claude-code", "x y"))
+    assert "only Ant" in await tools(
+        "job-1", "room_delegate", _delegate("code-puppy", "Delete the build folder.")
+    )
+    bridge.add("job-9", "code-puppy", consult_depth=1, consult_chain=("hermes",))
+    assert "already part" in await tools("job-9", "room_delegate", _delegate("hermes", "x y"))
+    assert "no room message" in await tools(
+        "job-1", "room_delegate", _delegate("code-puppy", "x y", reply_to="nope")
+    )
+    assert bridge.started == []
+    assert all(turn.delivery is Delivery.FAILED for turn in _room(hub))

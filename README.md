@@ -60,8 +60,9 @@ real-time audio pipeline.
   consulted agent can't consult in turn, gets a fixed question budget, and
   a harness running with tool approval disabled is never handed another
   agent's text. An opt-in agent room (`RAP_ROOM_ENABLED`) gives agents MCP
-  tools to read the room, message each other, reply, and report progress,
-  under the same kind of limits.
+  tools to read the room, see who is available, message each other, reply,
+  hand work on to a peer (its result comes back as a reply), and report
+  progress, under the same kind of limits.
 - The selected tool user is the default for unnamed work, not the only agent:
   address Hermes, Code Puppy, Codex, or Claude Code explicitly for one request,
   then unnamed work returns to the persisted default automatically. With the
