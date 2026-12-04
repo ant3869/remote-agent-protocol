@@ -19,6 +19,7 @@ from loguru import logger
 
 from remote_agent_protocol import collab, voice_commands
 from remote_agent_protocol import config as cfg
+from remote_agent_protocol.conversation_hub.events import ROOM_TURN
 from remote_agent_protocol.conversation_hub.models import ConversationTurn, Delivery, MessageKind
 from remote_agent_protocol.conversation_hub.service import ROOM_CHANNEL_ID
 
@@ -74,6 +75,18 @@ def _render(turn: ConversationTurn) -> str:
         how += f", reply to {turn.reply_to}"
     text = json.dumps(turn.full_text[:READ_MAX_CHARS])
     return f"- [{turn.turn_id}] {turn.speaker_id} -> {to} ({how}): {text}"
+
+
+def turn_for_ant(
+    hub: AgentConversationHub | None, event: dict[str, Any]
+) -> ConversationTurn | None:
+    """The room turn a hub event announces when it is addressed to Ant; peer turns stay silent."""
+    data = event.get("data") or {}
+    # hub is None while the hub's own construction replays restored channels.
+    if hub is None or event.get("event") != ROOM_TURN or USER not in data.get("recipients", ()):
+        return None
+    turns = hub.turns(ROOM_CHANNEL_ID)
+    return next((turn for turn in turns if turn.turn_id == data.get("turn_id")), None)
 
 
 class RoomTools:

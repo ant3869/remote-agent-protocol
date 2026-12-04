@@ -62,7 +62,8 @@ real-time audio pipeline.
   agent's text. An opt-in agent room (`RAP_ROOM_ENABLED`) gives agents MCP
   tools to read the room, see who is available, message each other, reply,
   hand work on to a peer (its result comes back as a reply), and report
-  progress, under the same kind of limits.
+  progress, under the same kind of limits. Only messages addressed to you are
+  spoken; the history panel shows the rest.
 - The selected tool user is the default for unnamed work, not the only agent:
   address Hermes, Code Puppy, Codex, or Claude Code explicitly for one request,
   then unnamed work returns to the persisted default automatically. With the

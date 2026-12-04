@@ -10,6 +10,16 @@ see `docs/CHANGELOG.pipecat.md` and https://github.com/pipecat-ai/pipecat.
 
 ## [Unreleased]
 
+## [1.21.0] - 2026-12-03
+
+### Added
+
+- A room message an agent addresses to you is spoken, in that agent's voice in full mode, and
+  as a relayed announcement in brain mode. Messages between agents stay silent.
+- The history panel shows the agent room. Pick "Agent room" in the channel filter. Each message
+  shows which job wrote it, the job it started, and why it was refused when it was. The panel
+  refreshes as new room messages arrive.
+
 ## [1.20.0] - 2026-12-03
 
 ### Added

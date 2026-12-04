@@ -299,3 +299,28 @@ def test_the_brain_puts_the_task_on_the_summary_event():
     """The adapter can only name the job if the event carries it."""
     source = inspect.getsource(brain_module.BrainSession._announce_agent_job)
     assert '"task": job.task' in source, "agent_job_summary must carry the task"
+
+
+@pytest.mark.asyncio
+async def test_a_room_message_to_ant_is_voiced_and_peer_messages_are_not(tmp_path, brain_adapter):
+    from datetime import UTC, datetime
+
+    from remote_agent_protocol.conversation_hub.models import ConversationTurn
+
+    hub = brain_adapter._brain._conversation_hub  # noqa: SLF001
+    for to, text in (("code-puppy", "port?"), ("user", "The build is green.")):
+        await hub.post_room_turn(
+            ConversationTurn.new(
+                channel_id="room",
+                speaker_id="hermes",
+                speaker_role="agent",
+                full_text=text,
+                now=datetime.now(UTC),
+                metadata={"job_id": "job-3"},
+                recipients=(to,),
+            )
+        )
+
+    queued = sorted((tmp_path / "s2s_announce.json.queue").glob("*.json"))
+    [payload] = [json.loads(path.read_text(encoding="utf-8")) for path in queued]
+    assert "The build is green." in payload["text"] and payload["relation"] == "room"

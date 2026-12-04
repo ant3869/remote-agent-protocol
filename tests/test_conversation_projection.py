@@ -542,3 +542,29 @@ def test_a_hub_entry_carries_who_a_message_is_for_and_whether_it_arrived():
     assert entry["kind"] == "request"
     assert entry["delivery"] == "replied"
     assert entry["reply_to"] is None
+
+
+@pytest.mark.asyncio
+async def test_room_turns_reach_the_history_with_their_provenance(tmp_path):
+    from remote_agent_protocol.conversation_hub.models import ConversationTurn, Delivery
+    from tests.test_agent_conversation_hub import make_hub
+
+    hub, _registry, _adapters = make_hub(tmp_path)
+    await hub.post_room_turn(
+        ConversationTurn.new(
+            channel_id="room",
+            speaker_id="hermes",
+            speaker_role="agent",
+            full_text="rm -rf it",
+            now=datetime.now(UTC),
+            metadata={"job_id": "job-4", "agent": "hermes", "refused": "it asks for a change"},
+            recipients=("code-puppy",),
+            delivery=Delivery.FAILED,
+        )
+    )
+
+    gathered = await projection.gather_hub_snapshot(hub)
+    [entry] = projection.unified_history(gathered, {"rows": []}, channel_id="room")
+
+    assert entry["job_id"] == "job-4" and entry["refused"] == "it asks for a change"
+    assert entry["recipients"] == ["code-puppy"] and entry["delivery"] == "failed"

@@ -66,6 +66,7 @@ test("the channel filter keeps a still-known selection and resets an unknown one
   assert.equal(conversation.resolveChannelSelection(channels, "agent:archived-and-gone"), "");
   assert.equal(conversation.resolveChannelSelection(channels, ""), "");
   assert.equal(conversation.resolveChannelSelection([], "agent:openclaw"), "");
+  assert.equal(conversation.resolveChannelSelection([], "room"), "room");
 });
 
 test("memory detail fields report scope, confidence, and status without reconstructing a forgotten value", () => {

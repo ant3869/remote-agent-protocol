@@ -711,6 +711,8 @@ function handleEvent(event) {
   } else if (event.type === "agent_job") {
     storeAgentEvent(event);
     renderAgentEvent(event);
+  } else if (event.type === "agent_conversation" && event.event === "conversation_room_turn") {
+    refreshConversationHistory();
   } else if (event.type === "agent_control") {
     renderAgentControlEvent(event);
   } else if (event.type === "memory") {

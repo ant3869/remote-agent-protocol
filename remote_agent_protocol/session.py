@@ -50,6 +50,7 @@ from remote_agent_protocol import (
     narration,
     ollama_models,
     remote_client,
+    room_tools,
     stt_factory,
     tts_factory,
     voice_commands,
@@ -2161,6 +2162,11 @@ class VoiceSession:
             return
 
         if event.get("type") == "agent_conversation":
+            if turn := room_tools.turn_for_ant(getattr(self, "_conversation_hub", None), event):
+                self._spawn(
+                    self._speak_agent_text(turn.full_text, agent=turn.speaker_id),
+                    name=f"room-turn-{turn.turn_id}",
+                )
             if event.get("event") == BUTLER_INTERVENTION_STARTED:
                 self._spawn(
                     self._speak_hub_intervention(event),

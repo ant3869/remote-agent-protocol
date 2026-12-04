@@ -334,3 +334,15 @@ async def test_delegation_obeys_admission_chain_and_confirmation_rules(staffed_r
     )
     assert bridge.started == []
     assert all(turn.delivery is Delivery.FAILED for turn in _room(hub))
+
+
+@pytest.mark.asyncio
+async def test_only_turns_addressed_to_ant_are_picked_out_for_speech(room):
+    tools, bridge, hub = room
+    events = []
+    hub._on_event = events.append
+    await tools("job-1", "room_send", _send("ant", "Build is green.", kind="send"))
+    await tools("job-1", "room_send", _send("code-puppy", "port?", client_id="c2"))
+    spoken = [room_tools.turn_for_ant(hub, event) for event in events]
+    assert [turn.full_text for turn in spoken if turn] == ["Build is green."]
+    assert room_tools.turn_for_ant(None, events[0]) is None

@@ -21,7 +21,7 @@ from typing import Any
 from loguru import logger
 
 from remote_agent_protocol import config as cfg
-from remote_agent_protocol import job_store, llm_endpoint, memory_manager, voices
+from remote_agent_protocol import job_store, llm_endpoint, memory_manager, room_tools, voices
 from remote_agent_protocol.brain import ANNOUNCE_PREFIX, BrainSession
 from remote_agent_protocol.multimodal_prompt import MultimodalPromptBundle
 from remote_agent_protocol.personas import Persona
@@ -466,6 +466,10 @@ class BrainSessionAdapter:
         """Watch brain events on their way to the GUI for frontend side effects."""
         if event.get("type") == "agent_job_summary":
             self._publish_announcement(event)
+        elif event.get("type") == "agent_conversation":
+            hub = getattr(getattr(self, "_brain", None), "_conversation_hub", None)
+            if turn := room_tools.turn_for_ant(hub, event):
+                self._publish_room_turn(turn)
         elif event.get("type") == "agent_check_update":
             ident = str(event.get("id", ""))
             self._queue_announcement(
@@ -527,6 +531,21 @@ class BrainSessionAdapter:
         text = text.replace(ANNOUNCE_PREFIX, f"{ANNOUNCE_PREFIX} [id={ident}]", 1)
         fields = {"source_agent": agent, "job_id": event.get("job_id"), "relation": "summary"}
         self._queue_announcement(ident, text, {**fields, "voice": voice} if voice else fields)
+
+    def _publish_room_turn(self, turn) -> None:
+        """Voice an agent's room message to Ant, in that agent's voice when it has one."""
+        name = turn.speaker_id
+        voice = cfg.HARNESS_VOICES.get(name)
+        teller = f'Speak as {name}, starting with "{name} here"' if voice else f"Say {name} asks"
+        text = (
+            f"{ANNOUNCE_PREFIX} [id={turn.turn_id}] [Agent room message from {name} to the user: "
+            f"{json.dumps(turn.full_text)}. {teller}, and pass it on in one or two sentences "
+            "without adding anything it does not say.]"
+        )
+        fields = {"source_agent": name, "job_id": turn.metadata.get("job_id"), "relation": "room"}
+        self._queue_announcement(
+            turn.turn_id, text, {**fields, "voice": voice} if voice else fields
+        )
 
     def _queue_announcement(self, ident: str, text: str, fields: dict) -> None:
         """Queue one announcement for the realtime frontend to voice as a turn."""

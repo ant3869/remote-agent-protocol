@@ -1274,6 +1274,7 @@ textarea { resize: vertical; line-height: 1.5; }
 .history-entry[data-source="live"] { border-left: 2px solid var(--text-faint, #52525b); }
 .history-entry[data-source="hub+live"] { border-left: 2px solid var(--status-success); }
 .history-result { text-transform: capitalize; }
+.history-provenance { color: var(--text-faint, #52525b); font-size: 0.8em; margin-bottom: 4px; }
 .history-memory-link { border-color: var(--accent-persona, #fb7185); }
 .hub-memory-forget[hidden] { display: none; }
 .hub-memory-forget { margin-top: 12px; }

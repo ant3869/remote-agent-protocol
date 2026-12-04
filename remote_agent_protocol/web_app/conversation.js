@@ -339,6 +339,7 @@
 
   function resolveChannelSelection(channels, requestedId) {
     if (!requestedId) return "";
+    if (requestedId === "room") return requestedId; // the room has no channel record
     return (channels || []).some((channel) => channel.channel_id === requestedId) ? requestedId : "";
   }
 
@@ -382,6 +383,10 @@
       header.append(time);
     }
     article.append(header);
+    if (entry.channel_id === "room" && entry.job_id) {
+      const notes = [entry.job_id, entry.child_job && `started ${entry.child_job}`, entry.refused && `refused: ${entry.refused}`];
+      article.append(el("div", "history-provenance", notes.filter(Boolean).join(" · ")));
+    }
     article.append(formatted(entry.full_text || ""));
     if (entry.spoken_text != null && entry.spoken_text !== entry.full_text) {
       const spoken = el("details");
@@ -430,7 +435,10 @@
       const allOption = document.createElement("option");
       allOption.value = "";
       allOption.textContent = "All channels";
-      channelSelect.append(allOption);
+      const roomOption = document.createElement("option");
+      roomOption.value = "room";
+      roomOption.textContent = "Agent room";
+      channelSelect.append(allOption, roomOption);
       for (const channel of channels) {
         const option = document.createElement("option");
         option.value = channel.channel_id;

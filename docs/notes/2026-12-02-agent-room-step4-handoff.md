@@ -65,7 +65,20 @@ OpenClaw's config.
 - Silence check: room turns reach `session._on_agent_event` and `brain` as `agent_conversation`
   events, and only `BUTLER_INTERVENTION_STARTED` is spoken. Peer turns are silent today.
 
-### Step 5: silence and provenance
+### Step 5: done (2026-12-03)
+
+- `room_tools.turn_for_ant(hub, event)` picks the `ROOM_TURN` events addressed to Ant.
+  `session._on_agent_event` speaks them through `_speak_agent_text` in the agent's voice.
+  `brain_adapter._observe_event` queues them through `_publish_room_turn` with `relation: "room"`.
+  Peer turns stay silent. No room turn holds work for Ant's confirmation (those are refused),
+  so that half of the spec rule has nothing to speak yet.
+- History: `conversation_projection.gather_hub_snapshot` now includes the room's turns, and
+  `_hub_entry` adds `job_id`, `child_job` and `refused`. `conversation.js` adds an "Agent room"
+  filter and a provenance line, and `app.js` refreshes the history on each room-turn event.
+- Not yet: jobs that peers start are still announced on completion like any job. Decide
+  whether peer-started jobs (`consult_depth > 0`) should be silent too.
+
+### Step 5 (original notes)
 
 - Peer turns are never spoken (verified, see step 4). Still to add: speak a turn when
   `recipients` includes Ant or it holds work for his confirmation. The `ROOM_TURN` event

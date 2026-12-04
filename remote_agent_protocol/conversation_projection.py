@@ -27,7 +27,7 @@ from remote_agent_protocol.conversation_hub.models import (
     MemoryStatus,
     ScopedMemory,
 )
-from remote_agent_protocol.conversation_hub.service import AgentConversationHub
+from remote_agent_protocol.conversation_hub.service import ROOM_CHANNEL_ID, AgentConversationHub
 
 _STATUS_LABELS = {
     MemoryStatus.SUPERSEDED: "Superseded; excluded from context.",
@@ -49,7 +49,9 @@ async def gather_hub_snapshot(hub: AgentConversationHub | None) -> HubSnapshot:
     if hub is None:
         return HubSnapshot(channels=(), turns=(), available=False)
     channels = hub.channels()
-    turns = tuple(turn for channel in channels for turn in hub.turns(channel.channel_id))
+    # The room is a channel of turns with no AgentChannel record of its own.
+    channel_ids = [*(channel.channel_id for channel in channels), ROOM_CHANNEL_ID]
+    turns = tuple(turn for channel_id in channel_ids for turn in hub.turns(channel_id))
     return HubSnapshot(channels=channels, turns=turns, available=True)
 
 
@@ -132,6 +134,10 @@ def _hub_entry(turn: ConversationTurn) -> dict:
         "reply_to": turn.reply_to,
         "kind": turn.kind.value if turn.kind else None,
         "delivery": turn.delivery.value if turn.delivery else None,
+        # Room provenance: which job wrote it, the job it started, why it was refused.
+        "job_id": turn.metadata.get("job_id"),
+        "child_job": turn.metadata.get("child_job"),
+        "refused": turn.metadata.get("refused"),
     }
 
 
