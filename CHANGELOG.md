@@ -10,6 +10,27 @@ see `docs/CHANGELOG.pipecat.md` and https://github.com/pipecat-ai/pipecat.
 
 ## [Unreleased]
 
+## [1.22.0] - 2026-12-03
+
+### Added
+
+- You can hear agents at work in brain mode. A short line says what a job is doing and which
+  folder it is working in, at most once every 45 seconds per job unless it is waiting on you.
+  Agent-to-agent questions and room messages between agents are voiced too, so you can redirect
+  a step you did not expect. Turn it off with `AGENT_ACTIVITY_VOICE=false`; the pace is
+  `AGENT_ACTIVITY_GAP_SECS`.
+
+### Fixed
+
+- Long spoken instructions no longer vanish. The speech frontend threw away any utterance
+  over 12 seconds without a word, which is why some requests took several tries. RAP now
+  allows a minute (`S2S_VAD_MAX_SPEECH_MS`).
+- Paths are no longer read aloud. Speech names the folder or file ("harness2", "demo.json")
+  instead of every drive letter, slash and date in the path; the transcript keeps the full
+  path.
+- The Butler hands "open that file" or "bring up the demo" to an agent instead of saying it
+  can't do that itself.
+
 ## [1.21.0] - 2026-12-03
 
 ### Added

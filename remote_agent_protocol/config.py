@@ -769,6 +769,10 @@ S2S_VAD_SPECULATIVE_REOPEN_MS = int(_env("S2S_VAD_SPECULATIVE_REOPEN_MS", "1000"
 # The same window for a turn the assistant has not answered yet, which is the
 # one that actually applies while it is still thinking.
 S2S_VAD_UNANSWERED_REOPEN_MS = int(_env("S2S_VAD_UNANSWERED_REOPEN_MS", "4000"))
+# The frontend discards a whole utterance longer than this rather than cutting it.
+# Its launcher ships 12 s, which silently dropped spoken instructions of 13-16 s on
+# 2026-12-03; a long spoken request is normal here, so allow a minute.
+S2S_VAD_MAX_SPEECH_MS = int(_env("S2S_VAD_MAX_SPEECH_MS", "60000"))
 S2S_MIC_MUTE_FILE = _env("S2S_MIC_MUTE_FILE", str(DATA_DIR / "s2s_mic_mute.json"))
 S2S_MIC_MUTE_STATUS_FILE = _env(
     "S2S_MIC_MUTE_STATUS_FILE", str(DATA_DIR / "s2s_mic_mute_status.json")
@@ -920,6 +924,9 @@ BUTLER_RULES = (
     " user to confirm; when start_task says it has started, the work is already under"
     " way, so never ask permission for it. Never refuse the user's own request because it"
     " looks risky: start it, and RAP holds risky work until the user confirms it."
+    " When they ask for something on their computer you cannot do yourself -- open a"
+    " file, bring a window up, show a demo -- start it on an agent, preferably the one"
+    " that did the related work, instead of saying you can't."
     " An agent that is still checking is not down:"
     " start work on it"
     " rather than refusing. Never promise to follow up unless a tool result says RAP"
@@ -1011,6 +1018,12 @@ RAP_ROOM_ENABLED = _env_bool("RAP_ROOM_ENABLED", False)
 # chain may go (Ant's task is depth 0), and how many tasks one chain may start.
 AGENT_DELEGATE_MAX_DEPTH = int(_env("AGENT_DELEGATE_MAX_DEPTH", "2"))
 AGENT_DELEGATE_BUDGET = int(_env("AGENT_DELEGATE_BUDGET", "3"))
+# Hear agents at work, so a step you did not expect can be redirected: what a job
+# is doing and in which folder (brain mode; full mode already narrates progress),
+# agent-to-agent questions, and room messages between agents. Each job is heard
+# at most once per AGENT_ACTIVITY_GAP_SECS unless it is waiting on you.
+AGENT_ACTIVITY_VOICE = _env_bool("AGENT_ACTIVITY_VOICE", True)
+AGENT_ACTIVITY_GAP_SECS = float(_env("AGENT_ACTIVITY_GAP_SECS", "45"))
 
 # Scope guidance added after every dispatched task (the status protocol is
 # appended). A coding agent handed a vague task treats whatever directory it

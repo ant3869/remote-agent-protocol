@@ -19,6 +19,8 @@ from loguru import logger
 from remote_agent_protocol import app_state, logging_setup, persona_config, personas
 from remote_agent_protocol import config as cfg
 from remote_agent_protocol.brain import BrainSession
+from remote_agent_protocol.conversation import SpeechText
+from remote_agent_protocol.speakable import speakable
 
 
 class BrainBridgeRuntime:
@@ -206,7 +208,7 @@ def _handler_class(runtime: BrainBridgeRuntime):
             self.wfile.write(f"data: {json.dumps(opening, ensure_ascii=False)}\n\n".encode())
             self.wfile.flush()
             for piece in pieces:
-                payload = _stream_chunk(chunk_id, model, created, {"content": piece})
+                payload = _stream_chunk(chunk_id, model, created, {"content": _spoken(piece)})
                 self.wfile.write(f"data: {json.dumps(payload, ensure_ascii=False)}\n\n".encode())
                 self.wfile.flush()
             payload = _stream_chunk(chunk_id, model, created, {}, finish_reason="stop")
@@ -272,6 +274,13 @@ def _chat_completion(answer: str, model: str) -> dict:
         ],
         **({"rap": answer.utterance} if hasattr(answer, "utterance") else {}),
     }
+
+
+def _spoken(piece: str) -> str:
+    """What the frontend speaks: paths shortened, the utterance identity kept."""
+    text = speakable(piece)
+    utterance = getattr(piece, "utterance", None)
+    return SpeechText(text, utterance) if utterance is not None else text
 
 
 def _stream_chunk(

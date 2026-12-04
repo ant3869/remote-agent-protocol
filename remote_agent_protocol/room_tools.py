@@ -77,13 +77,21 @@ def _render(turn: ConversationTurn) -> str:
     return f"- [{turn.turn_id}] {turn.speaker_id} -> {to} ({how}): {text}"
 
 
-def turn_for_ant(
+def turn_to_voice(
     hub: AgentConversationHub | None, event: dict[str, Any]
 ) -> ConversationTurn | None:
-    """The room turn a hub event announces when it is addressed to Ant; peer turns stay silent."""
+    """The room turn a hub event announces, if it should be heard.
+
+    A turn addressed to Ant always is; one between agents only with
+    ``AGENT_ACTIVITY_VOICE`` on, and never a refused one.
+    """
     data = event.get("data") or {}
     # hub is None while the hub's own construction replays restored channels.
-    if hub is None or event.get("event") != ROOM_TURN or USER not in data.get("recipients", ()):
+    if hub is None or event.get("event") != ROOM_TURN:
+        return None
+    to_ant = USER in data.get("recipients", ())
+    peer = cfg.AGENT_ACTIVITY_VOICE and data.get("delivery") != Delivery.FAILED.value
+    if not (to_ant or peer):
         return None
     turns = hub.turns(ROOM_CHANNEL_ID)
     return next((turn for turn in turns if turn.turn_id == data.get("turn_id")), None)

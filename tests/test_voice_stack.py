@@ -1038,6 +1038,7 @@ def test_rap_owns_the_voice_turn_vad_thresholds(monkeypatch, tmp_path):
     monkeypatch.setattr(cfg, "S2S_VAD_MIN_SILENCE_MS", 1234)
     monkeypatch.setattr(cfg, "S2S_VAD_SPECULATIVE_REOPEN_MS", 999)
     monkeypatch.setattr(cfg, "S2S_VAD_UNANSWERED_REOPEN_MS", 4321)
+    monkeypatch.setattr(cfg, "S2S_VAD_MAX_SPEECH_MS", 55555)
 
     stages = voice_stack.build_stages(
         tmp_path,
@@ -1054,9 +1055,15 @@ def test_rap_owns_the_voice_turn_vad_thresholds(monkeypatch, tmp_path):
         ("--min_silence_ms", "1234"),
         ("--speculative_reopen_ms", "999"),
         ("--unanswered_reopen_ms", "4321"),
+        ("--max_speech_ms", "55555"),
     ):
         assert flag in args, f"{flag} is not forwarded, so the launcher's own value wins"
         assert args[args.index(flag) + 1] == expected
+
+
+def test_a_long_spoken_request_is_not_discarded():
+    """The launcher's 12 s cap threw away whole 13-16 s instructions on 2026-12-03."""
+    assert cfg.S2S_VAD_MAX_SPEECH_MS >= 45000
 
 
 def test_reopen_windows_are_not_shorter_than_the_end_of_turn_wait():

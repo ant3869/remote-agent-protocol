@@ -302,7 +302,10 @@ def test_the_brain_puts_the_task_on_the_summary_event():
 
 
 @pytest.mark.asyncio
-async def test_a_room_message_to_ant_is_voiced_and_peer_messages_are_not(tmp_path, brain_adapter):
+async def test_a_room_message_to_ant_is_voiced_and_peer_messages_are_not(
+    tmp_path, brain_adapter, monkeypatch
+):
+    monkeypatch.setattr(cfg, "AGENT_ACTIVITY_VOICE", False)
     from datetime import UTC, datetime
 
     from remote_agent_protocol.conversation_hub.models import ConversationTurn
@@ -323,4 +326,33 @@ async def test_a_room_message_to_ant_is_voiced_and_peer_messages_are_not(tmp_pat
 
     queued = sorted((tmp_path / "s2s_announce.json.queue").glob("*.json"))
     [payload] = [json.loads(path.read_text(encoding="utf-8")) for path in queued]
-    assert "The build is green." in payload["text"] and payload["relation"] == "room"
+    assert "The build is green." in payload["text"] and payload["relation"] == "activity"
+
+
+def test_agent_progress_is_voiced_with_its_folder_and_throttled(
+    tmp_path, brain_adapter, monkeypatch
+):
+    monkeypatch.setattr(cfg, "AGENT_ACTIVITY_VOICE", True)
+    monkeypatch.setattr(cfg, "AGENT_ACTIVITY_GAP_SECS", 3600)
+    base = {
+        "type": "agent_job",
+        "event": "progress",
+        "job_id": "job-5",
+        "agent": "codex",
+        "task": "set up Harness2",
+        "cwd": r"C:\Users\me\Documents\harness2",
+    }
+    brain_adapter._observe_event({**base, "action": "cloning the repo"})  # noqa: SLF001
+    brain_adapter._observe_event({**base, "action": "installing deps"})  # noqa: SLF001
+    brain_adapter._observe_event(  # noqa: SLF001
+        {**base, "action": "needs a token", "importance": "attention"}
+    )
+    brain_adapter._observe_event({**base, "event": "finished", "action": ""})  # noqa: SLF001
+
+    queued = sorted((tmp_path / "s2s_announce.json.queue").glob("*.json"))
+    texts = [json.loads(path.read_text(encoding="utf-8"))["text"] for path in queued]
+    assert len(texts) == 2, "the second step falls inside the gap; waiting on Ant does not"
+    assert "cloning the repo" in texts[0] and "harness2 folder" in texts[0]
+    assert "Users" not in texts[0]
+    assert "waiting on the user" in texts[1]
+    assert brain_adapter._activity_spoken == {}  # noqa: SLF001

@@ -25,6 +25,7 @@ from remote_agent_protocol import job_store, llm_endpoint, memory_manager, room_
 from remote_agent_protocol.brain import ANNOUNCE_PREFIX, BrainSession
 from remote_agent_protocol.multimodal_prompt import MultimodalPromptBundle
 from remote_agent_protocol.personas import Persona
+from remote_agent_protocol.speakable import speakable
 
 
 class BrainSessionAdapter:
@@ -33,6 +34,8 @@ class BrainSessionAdapter:
     def __init__(self, persona: Persona, on_event=None):
         """Create a GUI-compatible facade around one text-only brain session."""
         self._on_event = on_event
+        # job id -> (when, what) its activity was last voiced; dropped when it finishes.
+        self._activity_spoken: dict[str, tuple[float, str]] = {}
         self._brain = BrainSession(persona, on_event=self._observe_event)
         self._loop: asyncio.AbstractEventLoop | None = None
         self._stop: asyncio.Event | None = None
@@ -468,8 +471,12 @@ class BrainSessionAdapter:
             self._publish_announcement(event)
         elif event.get("type") == "agent_conversation":
             hub = getattr(getattr(self, "_brain", None), "_conversation_hub", None)
-            if turn := room_tools.turn_for_ant(hub, event):
+            if turn := room_tools.turn_to_voice(hub, event):
                 self._publish_room_turn(turn)
+        elif event.get("type") == "agent_job" and not event.get("internal"):
+            self._publish_progress(event)
+        elif event.get("type") == "agent_consult" and cfg.AGENT_ACTIVITY_VOICE:
+            self._publish_consult(event)
         elif event.get("type") == "agent_check_update":
             ident = str(event.get("id", ""))
             self._queue_announcement(
@@ -517,35 +524,82 @@ class BrainSessionAdapter:
             f"{teller}, naming what the "
             "job was about so they can tell which request it answers. Preserve the reported "
             "failure cause; do not invent a diagnosis or treat missing output as success. "
-            "Include a requested file path, location, or concrete finding when the result "
-            "provides one, rather than merely saying it was found.]"
+            "Include a requested location or concrete finding when the result provides one, "
+            "rather than merely saying it was found; name a location by its folder or file "
+            "name, never a full path.]"
         )
         ident = f"{event.get('job_id', '')}:{status}"
-        self._brain._announcement_sources[ident] = {
-            "source_agent": agent,
-            "job_id": event.get("job_id"),
-            "relation": "summary",
-        }
-        while len(self._brain._announcement_sources) > 120:
-            self._brain._announcement_sources.pop(next(iter(self._brain._announcement_sources)))
         text = text.replace(ANNOUNCE_PREFIX, f"{ANNOUNCE_PREFIX} [id={ident}]", 1)
         fields = {"source_agent": agent, "job_id": event.get("job_id"), "relation": "summary"}
+        self._remember_source(ident, fields)
         self._queue_announcement(ident, text, {**fields, "voice": voice} if voice else fields)
 
     def _publish_room_turn(self, turn) -> None:
-        """Voice an agent's room message to Ant, in that agent's voice when it has one."""
-        name = turn.speaker_id
+        """Voice a room message: to Ant as the agent's own words, between agents as news."""
+        name, text = turn.speaker_id, json.dumps(turn.full_text)
+        if room_tools.USER in turn.recipients:
+            fact = f"{name} sent the user this message: {text}"
+        else:
+            fact = f"{name} messaged {', '.join(turn.recipients)} in the agent room: {text}"
+        self._publish_activity(turn.turn_id, name, fact, turn.metadata.get("job_id"))
+
+    def _publish_progress(self, event: dict) -> None:
+        """Voice what a job is doing and where, at most once per gap unless it waits on Ant."""
+        job_id = str(event.get("job_id", ""))
+        if event.get("event") == "finished":
+            self._activity_spoken.pop(job_id, None)
+            return
+        action = str(event.get("action") or "").strip()
+        if event.get("event") != "progress" or not action or not cfg.AGENT_ACTIVITY_VOICE:
+            return
+        now = time.monotonic()
+        last_at, last_action = self._activity_spoken.get(job_id, (None, ""))
+        urgent = event.get("importance") == "attention"
+        if action == last_action or (
+            last_at is not None and not urgent and now - last_at < cfg.AGENT_ACTIVITY_GAP_SECS
+        ):
+            return
+        self._activity_spoken[job_id] = (now, action)
+        agent = str(event.get("agent") or "an agent")
+        task = str(event.get("task") or "").strip()[:200]
+        fact = f"{agent} is working on {json.dumps(task)}; right now: {action}."
+        if folder := speakable(str(event.get("cwd") or "")):
+            fact += f" It is working in the {folder} folder."
+        if urgent:
+            fact += " It is waiting on the user."
+        self._publish_activity(f"{job_id}:progress:{now:.0f}", agent, fact, job_id)
+
+    def _publish_consult(self, event: dict) -> None:
+        agent, peer = str(event.get("agent") or "an agent"), str(event.get("peer") or "")
+        if event.get("event") == "asked":
+            fact = f"{agent} asked {peer}: {json.dumps(event.get('question', ''))}"
+        elif event.get("event") == "answered":
+            fact = f"{agent} answered {peer}: {json.dumps(event.get('answer', ''))}"
+        else:
+            return
+        ident = f"{event.get('consultation_id', '')}:{event.get('event')}"
+        self._publish_activity(ident, agent, fact, event.get("job_id"))
+
+    def _publish_activity(self, ident: str, agent: str, fact: str, job_id) -> None:
+        """Queue one short line about agent work, in that agent's voice when it has one."""
+        name = agent.rsplit(":", 1)[-1]
         voice = cfg.HARNESS_VOICES.get(name)
-        teller = f'Speak as {name}, starting with "{name} here"' if voice else f"Say {name} asks"
+        teller = f'Speak as {name}, starting with "{name} here"' if voice else "Tell the user"
         text = (
-            f"{ANNOUNCE_PREFIX} [id={turn.turn_id}] [Agent room message from {name} to the user: "
-            f"{json.dumps(turn.full_text)}. {teller}, and pass it on in one or two sentences "
-            "without adding anything it does not say.]"
+            f"{ANNOUNCE_PREFIX} [id={ident}] [Agent activity: {fact} {teller}, in one short "
+            "sentence, so the user can step in if it is not what they expected. Say nothing "
+            "these facts do not say.]"
         )
-        fields = {"source_agent": name, "job_id": turn.metadata.get("job_id"), "relation": "room"}
-        self._queue_announcement(
-            turn.turn_id, text, {**fields, "voice": voice} if voice else fields
-        )
+        fields = {"source_agent": agent, "job_id": job_id, "relation": "activity"}
+        self._remember_source(ident, fields)
+        self._queue_announcement(ident, text, {**fields, "voice": voice} if voice else fields)
+
+    def _remember_source(self, ident: str, fields: dict) -> None:
+        """Attribute the announcement turn ``ident`` to its agent when the brain voices it."""
+        sources = self._brain._announcement_sources  # noqa: SLF001
+        sources[ident] = dict(fields)
+        while len(sources) > 120:
+            sources.pop(next(iter(sources)))
 
     def _queue_announcement(self, ident: str, text: str, fields: dict) -> None:
         """Queue one announcement for the realtime frontend to voice as a turn."""

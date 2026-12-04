@@ -656,9 +656,15 @@ dispatch admission (`_gate_dispatch`: per-harness caps, duplicates). The
 delegated job runs in the delegator's working directory. When it ends, its
 result is posted back as a room reply to the delegator unless it already
 replied. That result arrives through the bridge's `on_job_finished` room hook.
-Peer turns are never spoken. A turn addressed to Ant is
-(`room_tools.turn_for_ant`): full mode speaks it in the agent's voice, and
-brain mode queues it as an announcement for the realtime frontend. The
+A turn addressed to Ant is always spoken (`room_tools.turn_to_voice`). Turns
+between agents are spoken only with `AGENT_ACTIVITY_VOICE` on, and refused
+turns never are. Full mode speaks them in the agent's voice; brain mode queues
+them as announcements for the realtime frontend. With the same setting,
+brain mode also voices job progress, including the folder the job works in
+(throttled by `AGENT_ACTIVITY_GAP_SECS` unless the job waits on Ant), and
+agent-to-agent consults, so an unexpected step can be redirected. Everything
+spoken passes `speakable.speakable`, which names a path's last folder or file
+instead of reading it whole. The
 history panel shows room turns under "Agent room", each with its provenance
 (job id, the job it started, the refusal reason). Design and build order:
 `docs/superpowers/specs/2026-12-01-room-mcp-server-design.md`.

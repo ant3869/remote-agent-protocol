@@ -548,6 +548,8 @@ def build_stages(
                 str(cfg.S2S_VAD_SPECULATIVE_REOPEN_MS),
                 "--unanswered_reopen_ms",
                 str(cfg.S2S_VAD_UNANSWERED_REOPEN_MS),
+                "--max_speech_ms",
+                str(cfg.S2S_VAD_MAX_SPEECH_MS),
             ],
             cwd=s2s_home,
             # A TCP listener may be stale or unrelated. Require the protocol's

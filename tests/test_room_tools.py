@@ -337,12 +337,16 @@ async def test_delegation_obeys_admission_chain_and_confirmation_rules(staffed_r
 
 
 @pytest.mark.asyncio
-async def test_only_turns_addressed_to_ant_are_picked_out_for_speech(room):
+async def test_peer_turns_are_heard_only_when_agent_activity_is_on(room, monkeypatch):
     tools, bridge, hub = room
     events = []
     hub._on_event = events.append
     await tools("job-1", "room_send", _send("ant", "Build is green.", kind="send"))
     await tools("job-1", "room_send", _send("code-puppy", "port?", client_id="c2"))
-    spoken = [room_tools.turn_for_ant(hub, event) for event in events]
+    monkeypatch.setattr(cfg, "AGENT_ACTIVITY_VOICE", False)
+    spoken = [room_tools.turn_to_voice(hub, event) for event in events]
     assert [turn.full_text for turn in spoken if turn] == ["Build is green."]
-    assert room_tools.turn_for_ant(None, events[0]) is None
+    monkeypatch.setattr(cfg, "AGENT_ACTIVITY_VOICE", True)
+    spoken = [room_tools.turn_to_voice(hub, event) for event in events]
+    assert [turn.full_text for turn in spoken if turn] == ["Build is green.", "port?"]
+    assert room_tools.turn_to_voice(None, events[0]) is None

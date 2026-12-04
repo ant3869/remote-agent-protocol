@@ -2162,11 +2162,8 @@ class VoiceSession:
             return
 
         if event.get("type") == "agent_conversation":
-            if turn := room_tools.turn_for_ant(getattr(self, "_conversation_hub", None), event):
-                self._spawn(
-                    self._speak_agent_text(turn.full_text, agent=turn.speaker_id),
-                    name=f"room-turn-{turn.turn_id}",
-                )
+            if turn := room_tools.turn_to_voice(getattr(self, "_conversation_hub", None), event):
+                self._spawn(self._voice_room_turn(turn), name=f"room-turn-{turn.turn_id}")
             if event.get("event") == BUTLER_INTERVENTION_STARTED:
                 self._spawn(
                     self._speak_hub_intervention(event),
@@ -2185,6 +2182,19 @@ class VoiceSession:
         if event.get("event") != "progress":
             return
         self._maybe_announce_agent_progress(event)
+
+    async def _voice_room_turn(self, turn) -> None:
+        """A room message to Ant in the sender's own words; one between agents narrated."""
+        if room_tools.USER in turn.recipients:
+            await self._speak_agent_text(turn.full_text, agent=turn.speaker_id)
+            return
+        moment = narration.Moment(
+            kind=narration.KIND_CONSULT,
+            agent=turn.speaker_id,
+            detail=turn.full_text,
+            note=", ".join(turn.recipients),
+        )
+        await self._narrate_and_speak(moment, job_id=turn.metadata.get("job_id"))
 
     async def _speak_hub_intervention(self, event: dict) -> None:
         """Speak Butler's composed recovery line for a hub failure/stall.

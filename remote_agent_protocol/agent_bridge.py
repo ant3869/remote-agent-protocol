@@ -2667,6 +2667,8 @@ class AgentBridge:
             else round(time.monotonic() - job._t0, 1),
             "announce_start": job.announce_start,
             "internal": job.internal,
+            "cwd": job.cwd or "",
+            "consult_depth": job.consult_depth,
             **extra,
         }
         try:

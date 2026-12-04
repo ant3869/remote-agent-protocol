@@ -25,6 +25,7 @@ from pipecat.transcriptions.language import Language
 from pipecat.utils.tracing.service_decorators import traced_tts
 from remote_agent_protocol import config as cfg
 from remote_agent_protocol import coqui_tts, voicebox, voices
+from remote_agent_protocol.speakable import speakable
 
 
 @dataclass
@@ -121,6 +122,7 @@ class PersonaTTSService(TTSService):
     @traced_tts
     async def run_tts(self, text: str, context_id: str) -> AsyncGenerator[Frame | None, None]:
         """Synthesize ``text`` with whichever backend the active voice needs."""
+        text = speakable(text)
         if self._uses_voicebox():
             async for frame in self._run_voicebox(text, context_id):
                 yield frame
